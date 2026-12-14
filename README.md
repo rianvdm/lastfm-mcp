@@ -83,11 +83,12 @@ Access is read-only: the server can read your listening history and profile, but
 
 ### Your listening history over time
 
-| Tool                      | Description                              |
-| ------------------------- | ---------------------------------------- |
-| `get_weekly_chart_list`   | Available historical time periods        |
-| `get_weekly_artist_chart` | Artist charts for a specific time period |
-| `get_weekly_track_chart`  | Track charts for a specific time period  |
+| Tool                      | Description                                                           |
+| ------------------------- | --------------------------------------------------------------------- |
+| `get_weekly_chart_list`   | Available historical time periods                                     |
+| `get_weekly_artist_chart` | Artist charts for a specific time period                              |
+| `get_weekly_track_chart`  | Track charts for a specific time period                               |
+| `get_artist_history`      | First play, last play, total plays, and plays per year for one artist |
 
 Good for questions like "when did I start listening to Led Zeppelin?" or "what was I into last March?"
 

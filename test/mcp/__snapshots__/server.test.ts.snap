@@ -162,6 +162,18 @@ exports[`createMcpServer registration > advertises the expected tool catalogue 1
     ],
   },
   {
+    "description": "First play, last play, total plays, and plays per year for one artist in a user's history - REQUIRES AUTHENTICATION. Use for "when did I first listen to X", "when was I most into X", "did I stop listening to X", and "how many times have I played X". One call replaces chains of get_weekly_artist_chart and get_recent_tracks calls. Close spellings ("Paper Kites", "The Paper Kites") are counted together.",
+    "name": "get_artist_history",
+    "properties": [
+      "artist",
+      "timezone",
+      "username",
+    ],
+    "required": [
+      "artist",
+    ],
+  },
+  {
     "description": "Get detailed Last.fm information about any artist (biography, tags, similar artists, top tracks)",
     "name": "get_artist_info",
     "properties": [
