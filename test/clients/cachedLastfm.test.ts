@@ -47,6 +47,39 @@ describe('CachedLastfmClient', () => {
 		})
 	})
 
+	describe('getArtistInfo autocorrect', () => {
+		it('should pass autocorrect through and cache it apart from the plain lookup', async () => {
+			const getArtistInfo = vi.fn().mockResolvedValue({ artist: { name: 'The Paper Kites' } })
+			const client = new CachedLastfmClient({ getArtistInfo } as unknown as LastfmClient, memoryKV())
+
+			await client.getArtistInfo('Paper Kites', 'rj', true)
+			await client.getArtistInfo('Paper Kites', 'rj')
+
+			expect(getArtistInfo.mock.calls).toEqual([
+				['Paper Kites', 'rj', true],
+				['Paper Kites', 'rj', false],
+			])
+		})
+	})
+
+	describe('getArtistInfo forceRefresh', () => {
+		it('should skip the cached entry and store the fresh one', async () => {
+			const getArtistInfo = vi
+				.fn()
+				.mockResolvedValueOnce({ artist: { name: 'Slowdive', stats: { userplaycount: '1' } } })
+				.mockResolvedValueOnce({ artist: { name: 'Slowdive', stats: { userplaycount: '2' } } })
+			const client = new CachedLastfmClient({ getArtistInfo } as unknown as LastfmClient, memoryKV())
+
+			await client.getArtistInfo('Slowdive', 'rj')
+			const fresh = await client.getArtistInfo('Slowdive', 'rj', false, { forceRefresh: true })
+			const cached = await client.getArtistInfo('Slowdive', 'rj')
+
+			expect(getArtistInfo).toHaveBeenCalledTimes(2)
+			expect(fresh.artist.stats.userplaycount).toBe('2')
+			expect(cached.artist.stats.userplaycount).toBe('2')
+		})
+	})
+
 	describe('getTopArtists', () => {
 		it('should skip the cached entry with forceRefresh and store the fresh one', async () => {
 			const getTopArtists = vi

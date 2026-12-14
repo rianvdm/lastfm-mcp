@@ -2,7 +2,7 @@
 // ABOUTME: Covers normalisation, exact matching and near-miss suggestions.
 import { describe, it, expect } from 'vitest'
 
-import { isSameArtist, normalizeArtistName, suggestArtistNames } from '../../../src/mcp/tools/artistMatch'
+import { artistKey, isSameArtist, isSameArtistKey, normalizeArtistName, suggestArtistNames } from '../../../src/mcp/tools/artistMatch'
 
 describe('normalizeArtistName', () => {
 	it('trims, lower-cases and composes Unicode', () => {
@@ -49,5 +49,41 @@ describe('suggestArtistNames', () => {
 
 	it('returns [] for an empty list', () => {
 		expect(suggestArtistNames([], 'x')).toEqual([])
+	})
+})
+
+describe('artistKey', () => {
+	it('merges case, a leading "The", and punctuation', () => {
+		expect(artistKey('The Paper Kites')).toBe(artistKey('paper kites'))
+		expect(artistKey('Paper-Kites')).toBe(artistKey('The Paper Kites'))
+	})
+
+	it('drops accents', () => {
+		expect(artistKey('Sigur Rós')).toBe(artistKey('Sigur Ros'))
+	})
+
+	it('treats & as and', () => {
+		expect(artistKey('Simon & Garfunkel')).toBe(artistKey('Simon and Garfunkel'))
+	})
+
+	it('keeps "The The" and "The" non-empty', () => {
+		expect(artistKey('The The')).toBe('the')
+		expect(artistKey('The')).toBe('the')
+	})
+
+	it('falls back to the normalised name when nothing alphanumeric is left', () => {
+		expect(artistKey('!!!')).toBe('!!!')
+		expect(isSameArtistKey('!!!', '!!')).toBe(false)
+	})
+
+	it('keeps non-Latin letters', () => {
+		expect(artistKey('坂本 龍一')).toBe('坂本龍一')
+	})
+})
+
+describe('isSameArtistKey', () => {
+	it('matches close spellings and nothing else', () => {
+		expect(isSameArtistKey('The Paper Kites', 'Paper Kites')).toBe(true)
+		expect(isSameArtistKey('The Paper Kites', 'The Paper Kites Tribute')).toBe(false)
 	})
 })

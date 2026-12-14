@@ -46,6 +46,7 @@ export const AUTHENTICATED_TOOL_CATALOG: ToolListEntry[] = [
 	{ name: 'get_weekly_chart_list', summary: 'Get available historical time periods' },
 	{ name: 'get_weekly_artist_chart', summary: 'Get artist listening data for specific periods' },
 	{ name: 'get_weekly_track_chart', summary: 'Get track listening data for specific periods' },
+	{ name: 'get_artist_history', summary: "Trace an artist's first play, last play, and plays per year" },
 ]
 
 /**

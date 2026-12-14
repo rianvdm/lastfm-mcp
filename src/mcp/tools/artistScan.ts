@@ -39,15 +39,17 @@ export function isNowPlaying(track: LastfmTrack): boolean {
  * Scans scan block `page` of the range: Last.fm pages `(page - 1) * 5 + 1` to `page * 5`, fetched in order and
  * stopping at the range's last page. A failed fetch rejects the whole scan, so partial matches never pass as complete.
  * Pass a fixed `to`: each page is cached on its own, and an open range lets new scrobbles shift rows between pages.
+ * `match` replaces the exact-name test (isSameArtist against `artist`) when a caller merges close spellings.
  */
 export async function scanArtistScrobbles(
 	client: CachedLastfmClient,
 	username: string,
 	artist: string,
-	opts: { from?: number; to?: number; page: number },
+	opts: { from?: number; to?: number; page: number; match?: (name: string) => boolean },
 ): Promise<ArtistScanResult> {
 	const firstPage = (opts.page - 1) * SCAN_PAGES_PER_CALL + 1
 	const lastPage = opts.page * SCAN_PAGES_PER_CALL
+	const match = opts.match ?? ((name: string) => isSameArtist(name, artist))
 
 	const matches: LastfmTrack[] = []
 	let datedRowsScanned = 0
@@ -72,7 +74,7 @@ export async function scanArtistScrobbles(
 		for (const track of toArray(data.recenttracks.track)) {
 			if (isNowPlaying(track)) continue
 			datedRowsScanned++
-			if (isSameArtist(track.artist['#text'], artist)) matches.push(track)
+			if (match(track.artist['#text'])) matches.push(track)
 		}
 
 		if (lastfmPage >= totalPages) {

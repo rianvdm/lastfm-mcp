@@ -42,7 +42,7 @@ describe('createMcpServer registration', () => {
 			}))
 			.sort((a, b) => a.name.localeCompare(b.name))
 
-		expect(catalogue).toHaveLength(21)
+		expect(catalogue).toHaveLength(22)
 		for (const tool of catalogue) {
 			if (!ZERO_ARG_TOOLS.includes(tool.name)) {
 				expect(tool.properties, `${tool.name} registered with an empty input schema`).not.toHaveLength(0)

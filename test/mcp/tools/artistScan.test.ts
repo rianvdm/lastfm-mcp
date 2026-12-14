@@ -146,4 +146,17 @@ describe('scanArtistScrobbles', () => {
 
 		await expect(scanArtistScrobbles(client, 'rj', KITES, { from: FROM, to: TO, page: 1 })).rejects.toThrow('Operation failed')
 	})
+
+	it('keeps the rows a custom matcher accepts instead of exact matches', async () => {
+		const { client } = rangeClient(1000, { 10: KITES, 20: 'Paper Kites', 30: 'Paper Kites Tribute' })
+
+		const result = await scanArtistScrobbles(client, 'rj', 'paper kites', {
+			from: FROM,
+			to: TO,
+			page: 1,
+			match: (name) => name === KITES || name === 'Paper Kites',
+		})
+
+		expect(result.matches.map((track) => track.artist['#text'])).toEqual([KITES, 'Paper Kites'])
+	})
 })

@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
 import {
+	ARTIST_HISTORY_POLICY,
 	RECOMMENDATION_POLICY,
 	RequestBudgetExceeded,
 	isRateLimited,
@@ -47,6 +48,12 @@ describe('lastfmRequestPolicy', () => {
 	describe('RECOMMENDATION_POLICY', () => {
 		it('should hold the recommendations tool limits', () => {
 			expect(RECOMMENDATION_POLICY).toEqual({ maxRequests: 40, timeoutMs: 8000, maxConcurrent: 4, maxRetries: 1, maxRetryDelayMs: 2000 })
+		})
+	})
+
+	describe('ARTIST_HISTORY_POLICY', () => {
+		it('should hold the artist history tool limits', () => {
+			expect(ARTIST_HISTORY_POLICY).toEqual({ maxRequests: 90, timeoutMs: 25000, maxConcurrent: 4, maxRetries: 1, maxRetryDelayMs: 2000 })
 		})
 	})
 

@@ -27,6 +27,15 @@ export const RECOMMENDATION_POLICY: Omit<RequestPolicy, 'deadlineMs'> & { timeou
 	maxRetryDelayMs: 2000,
 }
 
+/** The get_artist_history limits. `timeoutMs` becomes the policy's `deadlineMs`. */
+export const ARTIST_HISTORY_POLICY: Omit<RequestPolicy, 'deadlineMs'> & { timeoutMs: number } = {
+	maxRequests: 90,
+	timeoutMs: 25000,
+	maxConcurrent: 4,
+	maxRetries: 1,
+	maxRetryDelayMs: 2000,
+}
+
 /** Why a policy refused a request: budget spent, deadline passed, or Last.fm rate-limited an earlier request. */
 export type RefusalReason = 'budget' | 'deadline' | 'rate_limited'
 
