@@ -67,14 +67,22 @@ export function chartCut(playcounts: string[]): { cutOff: boolean; atMost: strin
 /** The summary count for a chart: the row count, or a note that the chart is cut off. */
 const formatChartSize = (rows: number, cutOff: boolean) => (cutOff ? "1,000 (Last.fm's limit, so this chart is cut off)" : String(rows))
 
+const NARROW_CUT_RANGE = 'Last.fm stops charts at 1,000 rows; narrow from/to (a month is usually complete) to check.'
+
 /**
  * Message for an artist filter with no exact match, with up to 5 near-miss chart artists. On a cut-off chart (`cut`),
- * absence only means fewer plays than the chart's last row, so the message gives that bound instead of "doesn't appear".
+ * absence only bounds what's missing by the chart's last row, so the message gives that bound instead of "doesn't
+ * appear". A track chart cuts off per track, so there the bound is per missing track, not the artist's total.
  */
 function formatArtistNotFound(query: string, suggestions: string[], cut?: { atMost: string; rows: 'artists' | 'tracks' }): string {
-	const base = cut
-		? `${JSON.stringify(query)} isn't in the top 1,000 ${cut.rows} for this period, so it has at most ${formatPlays(cut.atMost)}. Last.fm stops charts at 1,000 rows; narrow from/to (a month is usually complete) to check.`
-		: `${JSON.stringify(query)} doesn't appear in this period.`
+	let base: string
+	if (!cut) {
+		base = `${JSON.stringify(query)} doesn't appear in this period.`
+	} else if (cut.rows === 'artists') {
+		base = `${JSON.stringify(query)} isn't in the top 1,000 artists for this period, so it has at most ${formatPlays(cut.atMost)}. ${NARROW_CUT_RANGE}`
+	} else {
+		base = `No tracks by ${JSON.stringify(query)} are in the top 1,000 for this period; each missing track has at most ${formatPlays(cut.atMost)}. ${NARROW_CUT_RANGE}`
+	}
 	return suggestions.length > 0 ? `${base}\nDid you mean: ${suggestions.join(', ')}?` : base
 }
 
@@ -968,9 +976,9 @@ ${summary}${nextSteps}`,
 					const matches = tracks.flatMap((t, index) =>
 						isSameArtist(t.artist['#text'], artistFilter) ? [{ track: t, position: index + 1 }] : [],
 					)
-					// On a cut-off chart, the artist's tracks below the last row's play count are missing, matches or not
+					// On a cut-off chart, more of the artist's tracks may sit at or below the last row's play count (ties included)
 					const hiddenTracksNote = cut.cutOff
-						? `\nTracks by ${artistFilter} with ${cut.atMost} or fewer plays aren't shown (Last.fm stops charts at 1,000 rows).`
+						? `\nOther tracks by ${artistFilter} with ${cut.atMost} or fewer plays may be missing (Last.fm stops charts at 1,000 rows).`
 						: ''
 					trackList =
 						matches.length > 0

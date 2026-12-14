@@ -207,12 +207,14 @@ describe('weekly chart artist and limit filters', () => {
 		it('notes hidden tracks after matches on a cut-off track chart', async () => {
 			const text = await textOf('get_weekly_track_chart', { artist: 'slowdive' })
 			expect(text).toContain('Slowdive - Alison (9 plays)')
-			expect(text).toContain("Tracks by slowdive with 4 or fewer plays aren't shown (Last.fm stops charts at 1,000 rows).")
+			expect(text).toContain('Other tracks by slowdive with 4 or fewer plays may be missing (Last.fm stops charts at 1,000 rows).')
 		})
 
 		it('says an absent artist has at most N plays on a cut-off track chart', async () => {
 			const text = await textOf('get_weekly_track_chart', { artist: 'Bon Iver' })
-			expect(text).toContain(`"Bon Iver" isn't in the top 1,000 tracks for this period, so it has at most 4 plays.`)
+			expect(text).toContain('No tracks by "Bon Iver" are in the top 1,000 for this period; each missing track has at most 4 plays.')
+			expect(text).toContain('Last.fm stops charts at 1,000 rows; narrow from/to (a month is usually complete) to check.')
+			expect(text).not.toContain('so it has at most')
 			expect(text).not.toContain("doesn't appear in this period")
 		})
 

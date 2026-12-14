@@ -32,7 +32,7 @@ The approach is fixed by the bug: detect the cut and say so. The alternative of 
 A chart is **cut off** when it has 1,000 or more rows (`CHART_ROW_LIMIT = 1000`). Its **cut point** is the play count of its last row. Anything not on the chart had at most that many plays.
 
 1. **Artist chart, filter, no match, cut off:** `"X" isn't in the top 1,000 artists for this period, so it has at most N plays. Last.fm stops charts at 1,000 rows; narrow from/to (a month is usually complete) to check.` Suggestions still follow. Without a cut, the existing "doesn't appear in this period" message stays.
-2. **Track chart, filter, cut off:** after any matches, add `Tracks by X with N or fewer plays aren't shown (Last.fm stops charts at 1,000 rows).` With no match on a cut-off track chart, use message 1 with "tracks" in place of "artists".
+2. **Track chart, filter, cut off:** after any matches, add `Other tracks by X with N or fewer plays may be missing (Last.fm stops charts at 1,000 rows).` ("may be", because tracks tied at N can still appear). With no match on a cut-off track chart: `No tracks by "X" are in the top 1,000 for this period; each missing track has at most N plays.` followed by message 1's narrowing sentence. A track chart cuts off per track, so N bounds each missing track, not the artist's total.
 3. **Summary line on a cut-off chart:** `1,000 (Last.fm's limit, so this chart is cut off)` in place of the bare count, with and without a filter.
 4. **Descriptions:** the shared `artist` schema says it searches every row Last.fm returns, at most 1,000, that long ranges get cut off, and that a month is safer for rare artists. Each tool description drops "anywhere in the chart" for the same wording.
 

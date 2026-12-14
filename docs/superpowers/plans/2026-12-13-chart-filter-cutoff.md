@@ -16,8 +16,8 @@
 - The cut point is the last row's `playcount`.
 - Copy, verbatim apart from the substituted values:
   - Artist chart no match, cut off: `"<query>" isn't in the top 1,000 artists for this period, so it has at most <N> plays. Last.fm stops charts at 1,000 rows; narrow from/to (a month is usually complete) to check.`
-  - Track chart no match, cut off: the same with `tracks` in place of `artists`.
-  - Track chart matches, cut off: `Tracks by <query> with <N> or fewer plays aren't shown (Last.fm stops charts at 1,000 rows).`
+  - Track chart no match, cut off: `No tracks by "<query>" are in the top 1,000 for this period; each missing track has at most <N> plays.` plus the same narrowing sentence (changed after the final review: N bounds each track, not the artist).
+  - Track chart matches, cut off: `Other tracks by <query> with <N> or fewer plays may be missing (Last.fm stops charts at 1,000 rows).` (changed after the final review: ties at N can appear).
   - Summary count on a cut-off chart: `1,000 (Last.fm's limit, so this chart is cut off)`.
   - `artist` description: `Only show this artist (case-insensitive). Searches every row Last.fm returns, which is at most 1,000; long ranges get cut off, so a month is safer for rare artists.`
 - Charts under the limit keep today's output exactly, including `doesn't appear in this period`.
