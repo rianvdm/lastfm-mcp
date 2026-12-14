@@ -44,6 +44,7 @@ describe('traceArtistHistory: counts', () => {
 			{ year: 2016, plays: 2, exact: true },
 		])
 		expect(h.undated).toBe(0)
+		expect(h.complete).toBe(true)
 		expect(chartRanges(fake.requests).every(({ from, to }) => to - from >= 27 * DAY)).toBe(true)
 	})
 
@@ -58,7 +59,10 @@ describe('traceArtistHistory: counts', () => {
 
 		expect(h.years).toEqual([{ year: 2016, plays: 1, exact: true }])
 		expect(h.unresolvedWeeks).toBe(0)
-		const in2016 = chartRanges(fake.requests).filter(({ from }) => from >= at(2016, 1, 1, 0) && from < at(2017, 1, 1, 0))
+		// Month charts belong to the edge search; the splits are the longer ranges
+		const in2016 = chartRanges(fake.requests).filter(
+			({ from, to }) => from >= at(2016, 1, 1, 0) && from < at(2017, 1, 1, 0) && to - from > 31 * DAY,
+		)
 		expect(in2016).toHaveLength(3) // the year and its two halves
 	})
 
@@ -156,5 +160,70 @@ describe('traceArtistHistory: counts', () => {
 		const { h } = await trace({ scrobbles: [...playsBy(KITES, UNDATED_FLOOR), ...playsBy(KITES, at(2015, 4, 1))] })
 
 		expect(h.undated).toBe(1)
+	})
+})
+
+describe('traceArtistHistory: first and last play', () => {
+	const young = { artist: KITES, track: 'Young', uts: at(2015, 3, 10) }
+	const bloom = { artist: KITES, track: 'Bloom', uts: at(2016, 8, 20) }
+
+	it('finds the first and last play from the edge months', async () => {
+		const { h } = await trace({ scrobbles: [young, { artist: KITES, track: 'Middle', uts: at(2015, 11, 2) }, bloom] })
+
+		expect(h.first).toEqual({ uts: young.uts, track: 'Young', artist: KITES })
+		expect(h.last).toEqual({ uts: bloom.uts, track: 'Bloom', artist: KITES })
+		expect(h.complete).toBe(true)
+	})
+
+	it('never takes a 1970 scrobble as the first play', async () => {
+		const { h } = await trace({ scrobbles: [{ artist: KITES, track: 'Undated', uts: 0 }, young] })
+
+		expect(h.first?.uts).toBe(young.uts)
+		expect(h.first!.uts).toBeGreaterThan(UNDATED_FLOOR)
+	})
+
+	it('moves past a cut-off month with no match', async () => {
+		const february = { artist: KITES, track: 'February', uts: at(2015, 2, 5) }
+		const { fake, h } = await trace({ scrobbles: [...fillerWeek(at(2015, 1, 10, 0)), february] })
+
+		expect(h.first).toEqual({ uts: february.uts, track: 'February', artist: KITES })
+		expect(h.last?.uts).toBe(february.uts)
+		expect(fake.requests).toContain(`getRecentTracks("rj",1000,${at(2015, 1, 1, 0)},${at(2015, 2, 1, 0) - 1},1)`)
+	})
+
+	it('finds both edges in the current month, scanning up to now', async () => {
+		const now = at(2017, 6, 20, 0)
+		const { fake, h } = await trace({ scrobbles: playsBy(KITES, at(2017, 6, 3), at(2017, 6, 19)) }, KITES, { now })
+
+		expect(h.first?.uts).toBe(at(2017, 6, 3))
+		expect(h.last?.uts).toBe(at(2017, 6, 19))
+		expect(fake.requests).toContain(`getRecentTracks("rj",1000,${at(2017, 6, 1, 0)},${now},1)`)
+	})
+
+	it('uses the local timezone for years and edge months', async () => {
+		const newYear = { artist: KITES, track: 'New Year', uts: Date.UTC(2015, 11, 31, 13) / 1000 } // 02:00 on 1 Jan 2016 in Auckland
+		const { h } = await trace({ scrobbles: [newYear, bloom] }, KITES, { timezone: 'Pacific/Auckland' })
+
+		expect(h.years).toEqual([{ year: 2016, plays: 2, exact: true }])
+		expect(h.first?.track).toBe('New Year')
+	})
+
+	it("doesn't report a first play when an earlier year is unknown", async () => {
+		const hidden = { artist: KITES, track: 'Hidden', uts: at(2015, 3, 1, 0) + 5001 }
+		const { h } = await trace({ scrobbles: [...fillerWeek(at(2015, 3, 1, 0)), hidden, bloom] })
+
+		expect(h.first).toBeNull()
+		expect(h.firstYear).toBe(2016)
+		expect(h.last?.track).toBe('Bloom')
+		expect(h.complete).toBe(false)
+	})
+
+	it('reads complete with no edges when every play is undated', async () => {
+		const { h } = await trace({ scrobbles: [{ artist: KITES, track: 'Undated', uts: 0 }, ...playsBy('Slowdive', at(2015, 1, 5))] })
+
+		expect(h.first).toBeNull()
+		expect(h.last).toBeNull()
+		expect(h.undated).toBe(1)
+		expect(h.complete).toBe(true)
 	})
 })

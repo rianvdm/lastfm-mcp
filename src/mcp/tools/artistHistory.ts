@@ -165,7 +165,9 @@ class Tracer {
 		await this.discoverSpellings()
 		await this.splitWhileMissing()
 
-		return this.result()
+		const { years, nothingMissing } = this.yearCounts()
+		const [first, last] = await Promise.all([this.findEdge(years, 'first'), this.findEdge(years, 'last')])
+		return this.result(years, nothingMissing, first, last)
 	}
 
 	private matches = (name: string) => artistKey(name) === this.key
@@ -379,7 +381,11 @@ class Tracer {
 		}
 	}
 
-	private result(): ArtistHistory {
+	/**
+	 * Plays per year, ascending, with exact zero-play years left out. Once no record has plays missing, every unknown
+	 * range holds none, so every year is exact.
+	 */
+	private yearCounts(): { years: YearCount[]; nothingMissing: boolean } {
 		const records = [...this.records.values()]
 		const nothingMissing = this.totalsKnown && this.undatedRows !== null && records.every((record) => this.missing(record) <= 0)
 
@@ -390,7 +396,56 @@ class Tracer {
 			const exact = nothingMissing || (node.rows !== null && counts.every((c) => c.exact))
 			if (plays > 0 || !exact) years.push({ year, plays, exact })
 		}
+		return { years, nothingMissing }
+	}
 
+	/**
+	 * The first or last dated play. It's searched for only in the earliest (or latest) year with plays, and only when no
+	 * year before (or after) it is unknown, so a play hidden in an unfinished year can't be passed off as the edge. Months
+	 * are walked from that end of the year: a month whose chart lists a close spelling, or is cut off, is scanned; a month
+	 * with no match moves on. null when not found or when a request failed.
+	 */
+	private async findEdge(years: YearCount[], edge: 'first' | 'last'): Promise<HistoryPlay | null> {
+		const ordered = edge === 'first' ? years : [...years].reverse()
+		const target = ordered.find((y) => y.plays > 0)
+		if (!target || ordered.slice(0, ordered.indexOf(target)).some((y) => !y.exact)) return null
+
+		const current = localYearMonth(this.now, this.timezone)
+		const lastMonth = target.year === current.year ? current.month : 12
+		const months = Array.from({ length: lastMonth }, (_, i) => i + 1)
+		if (edge === 'last') months.reverse()
+
+		for (const month of months) {
+			const from = periodStartUTC(target.year, month, this.timezone)
+			const isCurrent = target.year === current.year && month === current.month
+			const to = isCurrent ? this.now : periodStartUTC(target.year, month + 1, this.timezone) - 1
+			const chart = await this.fetchChart(from, to)
+			if (chart.rows === null) return null
+			if (!chart.cut && !chart.names.some(this.matches)) continue
+
+			const matches: LastfmTrack[] = []
+			for (let page = 1; ; ) {
+				const scan = await this.attempt(
+					scanArtistScrobbles(this.client, this.username, this.query, { from, to, page, match: this.matches }),
+				)
+				if (!scan) return null
+				if (scan.historyChanged) {
+					this.stop('lastfm_error')
+					return null
+				}
+				matches.push(...scan.matches)
+				if (scan.complete || scan.nextPage === null) break
+				page = scan.nextPage
+			}
+			// Scans list newest first
+			const play = edge === 'first' ? matches.at(-1) : matches[0]
+			if (play?.date) return { uts: parseInt(play.date.uts, 10), track: play.name, artist: play.artist['#text'] }
+		}
+		return null
+	}
+
+	private result(years: YearCount[], nothingMissing: boolean, first: HistoryPlay | null, last: HistoryPlay | null): ArtistHistory {
+		const records = [...this.records.values()]
 		const undated = this.undatedRows === null ? null : records.reduce((sum, record) => sum + this.undatedFor(record), 0)
 		const counted = years.reduce((sum, y) => sum + y.plays, 0) + (undated ?? 0)
 		const total = Math.max(
@@ -414,11 +469,9 @@ class Tracer {
 					)
 				: []
 
-		const first: HistoryPlay | null = null
-		const last: HistoryPlay | null = null
 		// The years are known once the oldest dated scrobble is, or once there are none
 		const datedKnown = this.noDatedPlays || this.firstDatedYear !== undefined
-		const edgesFound = this.noDatedPlays || total === 0 || (first !== null && last !== null)
+		const edgesFound = withPlays.length === 0 || (first !== null && last !== null)
 
 		return {
 			username: this.username,
