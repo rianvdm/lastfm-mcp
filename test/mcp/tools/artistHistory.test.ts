@@ -131,6 +131,28 @@ describe('traceArtistHistory: counts', () => {
 		expect(h.years).toEqual([{ year: 2015, plays: 3, exact: true }])
 	})
 
+	it('keeps chart plays whose spelling lookup failed, and reads partial', async () => {
+		const { h } = await trace({
+			scrobbles: [...playsBy('Paper-Kites', at(2015, 2, 1)), ...playsBy(KITES, at(2016, 5, 1))],
+			failWhen: (method, args) => (method === 'getArtistInfo' && args[0] === 'Paper-Kites' ? 'HTTP 500' : undefined),
+		})
+
+		expect(h.complete).toBe(false)
+		expect(h.total).toBe(2)
+		expect(h.years).toContainEqual({ year: 2015, plays: 1, exact: false })
+		expect(h.first?.uts).toBe(at(2015, 2, 1))
+	})
+
+	it('does not answer "no plays" when charts list a spelling Last.fm says is unknown', async () => {
+		const { h } = await trace({
+			scrobbles: playsBy('Paper-Kites', at(2015, 2, 1)),
+			failWhen: (method) => (method === 'getArtistInfo' ? 'Last.fm API error 6: The artist you supplied could not be found' : undefined),
+		})
+
+		expect(h.total).toBe(1)
+		expect(h.complete).toBe(false)
+	})
+
 	it('suggests near misses when nothing is found', async () => {
 		const { h } = await trace({ scrobbles: playsBy('Slowdive', at(2015, 1, 5)) }, 'Slowdiv')
 
@@ -140,11 +162,25 @@ describe('traceArtistHistory: counts', () => {
 	})
 
 	it('reads complete counts when the total is stale-low because plays happened today', async () => {
-		const { h } = await trace({ scrobbles: playsBy(KITES, at(2017, 2, 1), at(2017, 3, 1), at(2017, 5, 31)), totals: { [KITES]: 2 } })
+		const { h } = await trace({ scrobbles: playsBy(KITES, at(2017, 2, 1), at(2017, 3, 1), at(2017, 5, 31)), cachedTotals: { [KITES]: 2 } })
 
 		expect(h.total).toBe(3)
 		expect(h.unresolvedWeeks).toBe(0)
 		expect(h.years).toEqual([{ year: 2017, plays: 3, exact: true }])
+		expect(h.complete).toBe(true)
+	})
+
+	it('reads totals fresh, so plays since a cached total cannot close an older hidden range', async () => {
+		const hidden = { artist: KITES, track: 'Hidden', uts: at(2016, 3, 1, 0) + 5001 }
+		const { h } = await trace({
+			scrobbles: [...fillerWeek(at(2016, 3, 1, 0)), hidden, ...playsBy(KITES, at(2017, 2, 1), at(2017, 3, 1))],
+			cachedTotals: { [KITES]: 1 },
+		})
+
+		expect(h.total).toBe(3)
+		expect(h.complete).toBe(false)
+		expect(h.first).toBeNull()
+		expect(h.years).toContainEqual({ year: 2016, plays: 0, exact: false })
 	})
 
 	it('handles an account with only undated plays', async () => {
@@ -154,6 +190,38 @@ describe('traceArtistHistory: counts', () => {
 		expect(h.years).toEqual([])
 		expect(h.undated).toBe(3)
 		expect(h.total).toBe(3)
+		expect(h.first).toBeNull()
+		expect(h.last).toBeNull()
+		expect(h.complete).toBe(true)
+	})
+
+	it('pins the oldest-scrobble probe to now, so both of its pages read the same range', async () => {
+		const { fake } = await trace({ scrobbles: playsBy(KITES, at(2015, 4, 1), at(2016, 4, 1)) })
+
+		expect(fake.requests).toContain(`getRecentTracks("rj",1,${UNDATED_FLOOR + 1},${NOW},1)`)
+		expect(fake.requests).toContain(`getRecentTracks("rj",1,${UNDATED_FLOOR + 1},${NOW},2)`)
+	})
+
+	it('keeps a scrobble at the floor out of the dated charts', async () => {
+		const { h } = await trace({ scrobbles: [...playsBy(KITES, UNDATED_FLOOR), ...playsBy(KITES, UNDATED_FLOOR + 3600)] })
+
+		expect(h.undated).toBe(1)
+		expect(h.years).toEqual([{ year: 2002, plays: 1, exact: true }])
+		expect(h.total).toBe(2)
+		expect(h.first?.uts).toBe(UNDATED_FLOOR + 3600)
+	})
+
+	it('reads the undated pages after the first in parallel', async () => {
+		const undated: FakeScrobble[] = Array.from({ length: 3500 }, (_, i) => ({
+			artist: i % 100 === 0 ? KITES : 'Other',
+			track: 'Undated',
+			uts: 0,
+		}))
+		const { fake, h } = await trace({ scrobbles: [...undated, ...playsBy(KITES, at(2015, 4, 1))], delayMs: 5 })
+
+		expect(h.undated).toBe(35)
+		expect(h.complete).toBe(true)
+		expect(fake.peakInFlight.getRecentTracks).toBeGreaterThanOrEqual(3)
 	})
 
 	it('treats the floor itself as undated', async () => {
@@ -206,6 +274,19 @@ describe('traceArtistHistory: first and last play', () => {
 
 		expect(h.years).toEqual([{ year: 2016, plays: 2, exact: true }])
 		expect(h.first?.track).toBe('New Year')
+	})
+
+	it('counts a spelling the edge search finds, so the first play is never by an uncounted spelling', async () => {
+		const early = { artist: 'Paper-Kites', track: 'Early', uts: at(2016, 2, 5) }
+		const { h } = await trace({
+			scrobbles: [...fillerWeek(at(2016, 3, 1, 0)), early, ...playsBy(KITES, at(2016, 9, 1), at(2016, 9, 2), at(2016, 9, 3))],
+		})
+
+		expect(h.first).toEqual({ uts: early.uts, track: 'Early', artist: 'Paper-Kites' })
+		expect(h.spellings).toEqual([KITES, 'Paper-Kites'])
+		expect(h.total).toBe(4)
+		expect(h.years).toEqual([{ year: 2016, plays: 4, exact: true }])
+		expect(h.complete).toBe(true)
 	})
 
 	it("doesn't report a first play when an earlier year is unknown", async () => {
@@ -264,6 +345,21 @@ describe('traceArtistHistory: partial answers', () => {
 			{ year: 2016, plays: 1, exact: true },
 			{ year: 2017, plays: 1, exact: true },
 		])
+	})
+
+	it('splits the current year at fixed dates, so a later call reuses the past halves', async () => {
+		const history = { scrobbles: [...fillerWeek(at(2017, 2, 1, 0)), ...playsBy(NILS, at(2017, 2, 10))] }
+		const fake = fakeLastfmHistory(history)
+		const later = NOW + 3600
+
+		await traceArtistHistory(fake.client, 'rj', NILS, { timezone: 'UTC', now: NOW })
+		const before = fake.requests.length
+		const repeat = await traceArtistHistory(fake.client, 'rj', NILS, { timezone: 'UTC', now: later })
+
+		expect(repeat.complete).toBe(true)
+		const newCharts = chartRanges(fake.requests.slice(before))
+		expect(newCharts.length).toBeGreaterThan(0)
+		expect(newCharts.every(({ to }) => to === later)).toBe(true)
 	})
 
 	it('reports a Last.fm failure on one chart as partial, not a thrown error', async () => {

@@ -17,8 +17,8 @@ export interface FakeHistoryOptions {
 	records?: Record<string, { url: string; name: string }>
 	/** What an autocorrected lookup maps a lower-cased name to. */
 	corrections?: Record<string, string>
-	/** Replaces the user play count Last.fm reports for a record, by record name (a stale cached total). */
-	totals?: Record<string, number>
+	/** A record's play count as an earlier, cached lookup saw it, by record name. A forceRefresh lookup reads the real count. */
+	cachedTotals?: Record<string, number>
 	/** Makes a request fail with the returned message instead of answering. */
 	failWhen?: (method: string, args: unknown[]) => string | undefined
 	/** Milliseconds each uncached request takes. */
@@ -37,8 +37,15 @@ export function fillerWeek(startUts: number, artists = 1000, playsEach = 2): Fak
 	return scrobbles
 }
 
-export function fakeLastfmHistory(options: FakeHistoryOptions): { client: CachedLastfmClient; requests: string[] } {
+export function fakeLastfmHistory(options: FakeHistoryOptions): {
+	client: CachedLastfmClient
+	requests: string[]
+	/** The most requests of each method that were in flight at once. */
+	peakInFlight: Record<string, number>
+} {
 	const requests: string[] = []
+	const inFlight: Record<string, number> = {}
+	const peakInFlight: Record<string, number> = {}
 	const memo = new Map<string, unknown>()
 	const scrobbles = [...options.scrobbles].sort((a, b) => b.uts - a.uts)
 
@@ -52,12 +59,18 @@ export function fakeLastfmHistory(options: FakeHistoryOptions): { client: Cached
 	}
 
 	/** Answers once per distinct call, charging the active policy on each miss. */
-	async function request<T>(method: string, args: unknown[], answer: () => T): Promise<T> {
+	async function request<T>(method: string, args: unknown[], answer: () => T, forceRefresh = false): Promise<T> {
 		const key = `${method}(${args.map((a) => JSON.stringify(a ?? null)).join(',')})`
-		if (memo.has(key)) return memo.get(key) as T
+		if (memo.has(key) && !forceRefresh) return memo.get(key) as T
 		const value = await withPolicy(async (retry) => {
 			retry.onAttempt?.(1)
-			if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs))
+			inFlight[method] = (inFlight[method] ?? 0) + 1
+			peakInFlight[method] = Math.max(peakInFlight[method] ?? 0, inFlight[method])
+			try {
+				if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs))
+			} finally {
+				inFlight[method]--
+			}
 			const failure = options.failWhen?.(method, args)
 			if (failure) throw new Error(failure)
 			return answer()
@@ -110,24 +123,29 @@ export function fakeLastfmHistory(options: FakeHistoryOptions): { client: Cached
 				return { weeklyartistchart: { artist: rows, '@attr': { user: username, from: String(from ?? ''), to: String(to ?? '') } } }
 			}),
 
-		getArtistInfo: (artist: string, username?: string, autocorrect = false) =>
-			request('getArtistInfo', [artist, username, autocorrect], () => {
-				const corrected = autocorrect ? options.corrections?.[normalizeArtistName(artist)] : undefined
-				const record = recordOf(corrected ?? artist)
-				const plays = scrobbles.filter((s) => recordOf(s.artist).url === record.url).length
-				const isKnown = plays > 0 || Object.values(options.records ?? {}).some((r) => r.url === record.url)
-				if (!isKnown) throw new Error('Last.fm API error 6: The artist you supplied could not be found')
-				const userplaycount = options.totals?.[record.name] ?? plays
-				return {
-					artist: {
-						name: record.name,
-						url: record.url,
-						stats: { listeners: '0', playcount: '0', userplaycount: String(userplaycount) },
-						bio: { published: '', summary: '', content: '' },
-					},
-				}
-			}),
+		getArtistInfo: (artist: string, username?: string, autocorrect = false, opts: { forceRefresh?: boolean } = {}) =>
+			request(
+				'getArtistInfo',
+				[artist, username, autocorrect],
+				() => {
+					const corrected = autocorrect ? options.corrections?.[normalizeArtistName(artist)] : undefined
+					const record = recordOf(corrected ?? artist)
+					const plays = scrobbles.filter((s) => recordOf(s.artist).url === record.url).length
+					const isKnown = plays > 0 || Object.values(options.records ?? {}).some((r) => r.url === record.url)
+					if (!isKnown) throw new Error('Last.fm API error 6: The artist you supplied could not be found')
+					const userplaycount = opts.forceRefresh ? plays : (options.cachedTotals?.[record.name] ?? plays)
+					return {
+						artist: {
+							name: record.name,
+							url: record.url,
+							stats: { listeners: '0', playcount: '0', userplaycount: String(userplaycount) },
+							bio: { published: '', summary: '', content: '' },
+						},
+					}
+				},
+				opts.forceRefresh,
+			),
 	}
 
-	return { client: client as unknown as CachedLastfmClient, requests }
+	return { client: client as unknown as CachedLastfmClient, requests, peakInFlight }
 }

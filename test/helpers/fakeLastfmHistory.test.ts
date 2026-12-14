@@ -72,10 +72,11 @@ describe('fakeLastfmHistory', () => {
 		await expect(client.getArtistInfo('Nobody', 'rj')).rejects.toThrow(/^Last\.fm API error 6\b/)
 	})
 
-	it('lets a test replace a record total', async () => {
-		const { client } = fakeLastfmHistory({ scrobbles: [{ artist: 'A', track: 'T', uts: WEEK }], totals: { A: 5 } })
+	it('serves a cached total until a lookup forces a refresh', async () => {
+		const { client } = fakeLastfmHistory({ scrobbles: [{ artist: 'A', track: 'T', uts: WEEK }], cachedTotals: { A: 5 } })
 
 		expect((await client.getArtistInfo('a', 'rj')).artist.stats.userplaycount).toBe('5')
+		expect((await client.getArtistInfo('a', 'rj', false, { forceRefresh: true })).artist.stats.userplaycount).toBe('1')
 	})
 
 	it('memoises identical requests', async () => {

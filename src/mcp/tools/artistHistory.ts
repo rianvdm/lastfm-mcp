@@ -11,7 +11,7 @@ import {
 	type RequestPolicy,
 } from '../../utils/lastfmRequestPolicy'
 import { artistKey, normalizeArtistName, suggestArtistNames } from './artistMatch'
-import { isNowPlaying, scanArtistScrobbles } from './artistScan'
+import { SCAN_PAGE_SIZE, isNowPlaying, scanArtistScrobbles } from './artistScan'
 import { chartCut } from './chartLimit'
 import { toArray } from './formatters'
 
@@ -81,6 +81,9 @@ interface ArtistRecord {
 /** One chart range. Children split it in two once a record it doesn't list still has plays missing. */
 interface ChartNode {
 	from: number
+	/** The range's calendar end; splits halve from..end, so they fall on the same dates however late the call is. */
+	end: number
+	/** What the chart covers: `end`, or now for a range that hasn't ended yet. */
 	to: number
 	/** Normalised name → plays; null when the chart couldn't be fetched. */
 	rows: Map<string, number> | null
@@ -140,6 +143,8 @@ class Tracer {
 	private noDatedPlays = false
 	private firstDatedYear: number | undefined
 	private readonly years = new Map<number, ChartNode>()
+	/** Close spellings the edge search saw in month charts and scans. */
+	private readonly edgeNames = new Set<string>()
 
 	constructor(
 		private readonly client: CachedLastfmClient,
@@ -163,11 +168,15 @@ class Tracer {
 
 		await this.chartYears()
 		await this.discoverSpellings()
-		await this.splitWhileMissing()
-
-		const { years, nothingMissing } = this.yearCounts()
-		const [first, last] = await Promise.all([this.findEdge(years, 'first'), this.findEdge(years, 'last')])
-		return this.result(years, nothingMissing, first, last)
+		// The edge search can turn up spellings the yearly charts hid; each new record means counting again
+		for (;;) {
+			await this.splitWhileMissing()
+			const { years, nothingMissing } = this.yearCounts()
+			const [first, last] = await Promise.all([this.findEdge(years, 'first'), this.findEdge(years, 'last')])
+			const recordsBefore = this.records.size
+			await this.discoverSpellings()
+			if (this.records.size === recordsBefore) return this.result(years, nothingMissing, first, last)
+		}
 	}
 
 	private matches = (name: string) => artistKey(name) === this.key
@@ -190,7 +199,9 @@ class Tracer {
 	/** An artist.getInfo lookup: null for an unknown artist (error 6), undefined when it failed. */
 	private async lookup(name: string, autocorrect: boolean): Promise<LastfmArtistInfoResponse | null | undefined> {
 		try {
-			return await this.attempt(this.client.getArtistInfo(name, this.username, autocorrect))
+			// Fresh, not cached: the current year's chart is always fresh, and a total from before today's plays would let
+			// those plays stand in for older ones hidden in cut-off charts
+			return await this.attempt(this.client.getArtistInfo(name, this.username, autocorrect, { forceRefresh: true }))
 		} catch (error) {
 			if (isNotFound(error)) return null
 			throw error
@@ -227,25 +238,32 @@ class Tracer {
 		else if (info && this.matches(info.artist.name)) this.register(info, info.artist.name)
 	}
 
-	/** Reads every undated scrobble (at or before UNDATED_FLOOR) and keeps the close spellings of the artist. */
+	/**
+	 * Reads every undated scrobble (at or before UNDATED_FLOOR) and keeps the close spellings of the artist. Page 1 gives
+	 * the page count; the rest are read in parallel under the policy's concurrency cap. Every page must report the same
+	 * total, or the count is left unknown.
+	 */
 	private async scanUndated(): Promise<void> {
-		const rows: LastfmTrack[] = []
-		for (let page = 1; ; ) {
-			const scan = await this.attempt(
-				scanArtistScrobbles(this.client, this.username, this.query, { to: UNDATED_FLOOR, page, match: this.matches }),
-			)
-			if (!scan) return
-			rows.push(...scan.matches)
-			if (scan.historyChanged) return this.stop('lastfm_error')
-			if (scan.complete || scan.scannedFrom === 0 || scan.nextPage === null) break
-			page = scan.nextPage
-		}
-		this.undatedRows = rows
+		const pageOf = (page: number) =>
+			this.attempt(this.client.getRecentTracks(this.username, SCAN_PAGE_SIZE, undefined, UNDATED_FLOOR, page))
+		const first = await pageOf(1)
+		if (!first) return
+		const { total, totalPages } = first.recenttracks['@attr']
+		const rest = await Promise.all(Array.from({ length: Math.max(0, parseInt(totalPages, 10) - 1) }, (_, i) => pageOf(i + 2)))
+		const pages = [first, ...rest]
+		if (pages.some((page) => !page)) return
+		if (pages.some((page) => page!.recenttracks['@attr'].total !== total)) return this.stop('lastfm_error')
+		this.undatedRows = pages.flatMap((page) =>
+			toArray(page!.recenttracks.track).filter((track) => !isNowPlaying(track) && this.matches(track.artist['#text'])),
+		)
 	}
 
-	/** The oldest dated scrobble's local year: one request for the page count at one row per page, one for the last page. */
+	/**
+	 * The oldest dated scrobble's local year: one request for the page count at one row per page, one for the last page.
+	 * Both end at `now`, so new scrobbles can't shift the oldest one off the page the first request pointed at.
+	 */
 	private async findFirstDatedYear(): Promise<void> {
-		const first = await this.attempt(this.client.getRecentTracks(this.username, 1, UNDATED_FLOOR + 1, undefined, 1))
+		const first = await this.attempt(this.client.getRecentTracks(this.username, 1, UNDATED_FLOOR + 1, this.now, 1))
 		if (!first) return
 		const attr = first.recenttracks['@attr']
 		if (parseInt(attr.total, 10) === 0) {
@@ -253,7 +271,7 @@ class Tracer {
 			return
 		}
 		const lastPage = await this.attempt(
-			this.client.getRecentTracks(this.username, 1, UNDATED_FLOOR + 1, undefined, parseInt(attr.totalPages, 10)),
+			this.client.getRecentTracks(this.username, 1, UNDATED_FLOOR + 1, this.now, parseInt(attr.totalPages, 10)),
 		)
 		const oldest =
 			lastPage &&
@@ -263,9 +281,13 @@ class Tracer {
 		if (oldest?.date) this.firstDatedYear = localYearMonth(parseInt(oldest.date.uts, 10), this.timezone).year
 	}
 
-	private async fetchChart(from: number, to: number): Promise<ChartNode> {
-		const node: ChartNode = { from, to, rows: null, names: [], cut: false }
-		const data = await this.attempt(this.client.getWeeklyArtistChart(this.username, from, to))
+	/** The chart for from..end, ending at now if `end` is later; a range that starts after now is empty. */
+	private async fetchChart(from: number, end: number): Promise<ChartNode> {
+		const to = Math.min(end, this.now)
+		if (from > to) return { from, end, to, rows: new Map(), names: [], cut: false }
+		const node: ChartNode = { from, end, to, rows: null, names: [], cut: false }
+		// A scrobble at the floor is undated; keep it out of dated charts so it isn't counted twice
+		const data = await this.attempt(this.client.getWeeklyArtistChart(this.username, Math.max(from, UNDATED_FLOOR + 1), to))
 		if (!data) return node
 		const rows = toArray(data.weeklyartistchart.artist)
 		node.rows = new Map()
@@ -284,14 +306,13 @@ class Tracer {
 		const years = Array.from({ length: currentYear - this.firstDatedYear + 1 }, (_, i) => this.firstDatedYear! + i)
 		await Promise.all(
 			years.map(async (year) => {
-				const from = periodStartUTC(year, 1, this.timezone)
-				const to = year === currentYear ? this.now : periodStartUTC(year + 1, 1, this.timezone) - 1
-				this.years.set(year, await this.fetchChart(from, to))
+				// The current year's chart ends at now; fetchChart clamps it
+				this.years.set(year, await this.fetchChart(periodStartUTC(year, 1, this.timezone), periodStartUTC(year + 1, 1, this.timezone) - 1))
 			}),
 		)
 	}
 
-	/** Looks up close spellings seen in charts or undated rows that no record covers yet. */
+	/** Looks up close spellings seen in charts, undated rows, or the edge search that no record covers yet. */
 	private async discoverSpellings(): Promise<void> {
 		const seen = new Map<string, string>()
 		const note = (name: string) => {
@@ -300,6 +321,7 @@ class Tracer {
 		}
 		for (const node of this.allNodes()) node.names.forEach(note)
 		for (const row of this.undatedRows ?? []) note(row.artist['#text'])
+		this.edgeNames.forEach(note)
 		await Promise.all([...seen.values()].map((name) => this.addSpelling(name)))
 	}
 
@@ -373,8 +395,8 @@ class Tracer {
 			if (splittable.length === 0) return
 			await Promise.all(
 				splittable.map(async (leaf) => {
-					const mid = leaf.from + Math.floor((leaf.to - leaf.from + 1) / 2)
-					leaf.children = await Promise.all([this.fetchChart(leaf.from, mid - 1), this.fetchChart(mid, leaf.to)])
+					const mid = leaf.from + Math.floor((leaf.end - leaf.from + 1) / 2)
+					leaf.children = await Promise.all([this.fetchChart(leaf.from, mid - 1), this.fetchChart(mid, leaf.end)])
 				}),
 			)
 			await this.discoverSpellings()
@@ -387,16 +409,37 @@ class Tracer {
 	 */
 	private yearCounts(): { years: YearCount[]; nothingMissing: boolean } {
 		const records = [...this.records.values()]
-		const nothingMissing = this.totalsKnown && this.undatedRows !== null && records.every((record) => this.missing(record) <= 0)
+		const unresolved = this.unresolvedRecords()
+		// A spelling with no record has no total to check against, so nothing can be closed by subtraction
+		const nothingMissing =
+			this.totalsKnown && unresolved.length === 0 && this.undatedRows !== null && records.every((record) => this.missing(record) <= 0)
 
 		const years: YearCount[] = []
 		for (const [year, node] of [...this.years.entries()].sort(([a], [b]) => a - b)) {
 			const counts = records.map((record) => this.countAt(node, record))
-			const plays = counts.reduce((sum, c) => sum + c.plays, 0)
-			const exact = nothingMissing || (node.rows !== null && counts.every((c) => c.exact))
+			const unresolvedPlays = unresolved.reduce((sum, record) => sum + this.countAt(node, record).plays, 0)
+			const plays = counts.reduce((sum, c) => sum + c.plays, 0) + unresolvedPlays
+			const exact = nothingMissing || (node.rows !== null && unresolvedPlays === 0 && counts.every((c) => c.exact))
 			if (plays > 0 || !exact) years.push({ year, plays, exact })
 		}
 		return { years, nothingMissing }
+	}
+
+	/**
+	 * Close spellings seen in charts or undated rows that no Last.fm record covers, because their lookup failed or Last.fm
+	 * didn't know them. Their plays still count, as records with no total, so a failed lookup can't erase them.
+	 */
+	private unresolvedRecords(): ArtistRecord[] {
+		const unresolved = new Map<string, ArtistRecord>()
+		const note = (name: string) => {
+			const normalised = normalizeArtistName(name)
+			if (!this.matches(name) || this.recordByName.has(normalised) || unresolved.has(normalised)) return
+			unresolved.set(normalised, { url: `unresolved:${normalised}`, name, total: 0, names: new Set([normalised]) })
+		}
+		for (const node of this.allNodes()) node.names.forEach(note)
+		for (const row of this.undatedRows ?? []) note(row.artist['#text'])
+		this.edgeNames.forEach(note)
+		return [...unresolved.values()]
 	}
 
 	/**
@@ -421,12 +464,18 @@ class Tracer {
 			const to = isCurrent ? this.now : periodStartUTC(target.year, month + 1, this.timezone) - 1
 			const chart = await this.fetchChart(from, to)
 			if (chart.rows === null) return null
+			chart.names.filter(this.matches).forEach((name) => this.edgeNames.add(name))
 			if (!chart.cut && !chart.names.some(this.matches)) continue
 
 			const matches: LastfmTrack[] = []
 			for (let page = 1; ; ) {
 				const scan = await this.attempt(
-					scanArtistScrobbles(this.client, this.username, this.query, { from, to, page, match: this.matches }),
+					scanArtistScrobbles(this.client, this.username, this.query, {
+						from: Math.max(from, UNDATED_FLOOR + 1),
+						to,
+						page,
+						match: this.matches,
+					}),
 				)
 				if (!scan) return null
 				if (scan.historyChanged) {
@@ -434,6 +483,7 @@ class Tracer {
 					return null
 				}
 				matches.push(...scan.matches)
+				for (const track of scan.matches) this.edgeNames.add(track.artist['#text'])
 				if (scan.complete || scan.nextPage === null) break
 				page = scan.nextPage
 			}
@@ -445,7 +495,7 @@ class Tracer {
 	}
 
 	private result(years: YearCount[], nothingMissing: boolean, first: HistoryPlay | null, last: HistoryPlay | null): ArtistHistory {
-		const records = [...this.records.values()]
+		const records = [...this.records.values(), ...this.unresolvedRecords()]
 		const undated = this.undatedRows === null ? null : records.reduce((sum, record) => sum + this.undatedFor(record), 0)
 		const counted = years.reduce((sum, y) => sum + y.plays, 0) + (undated ?? 0)
 		const total = Math.max(
