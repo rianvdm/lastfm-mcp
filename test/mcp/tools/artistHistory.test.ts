@@ -227,3 +227,72 @@ describe('traceArtistHistory: first and last play', () => {
 		expect(h.complete).toBe(true)
 	})
 })
+
+describe('traceArtistHistory: partial answers', () => {
+	const NILS = 'Nils Frahm'
+	const policy = (maxRequests: number, deadlineMs = 10_000) => ({
+		maxRequests,
+		deadlineMs,
+		maxConcurrent: 4,
+		maxRetries: 0,
+		maxRetryDelayMs: 0,
+	})
+	/** Plays in 2015, one hidden behind a cut-off 2016, and one in 2017. */
+	const scrobbles = [
+		...playsBy(NILS, at(2015, 2, 1), at(2015, 6, 1)),
+		...fillerWeek(at(2016, 3, 1, 0)),
+		...playsBy(NILS, at(2016, 9, 1), at(2017, 2, 1)),
+	]
+	const playsIn = (year: number) => scrobbles.filter((s) => s.artist === NILS && new Date(s.uts * 1000).getUTCFullYear() === year).length
+
+	it('stops at the budget with unfinished years unknown, not 0, and a repeat call completes', async () => {
+		const fake = fakeLastfmHistory({ scrobbles })
+
+		const first = await traceArtistHistory(fake.client, 'rj', NILS, { timezone: 'UTC', now: NOW, policy: policy(8) })
+
+		expect(first.complete).toBe(false)
+		expect(first.stoppedBy).toBe('budget')
+		// Unfinished years stay in the list as inexact; an exact year always matches the history
+		expect(first.years.some((y) => !y.exact)).toBe(true)
+		for (const y of first.years) if (y.exact) expect(y.plays).toBe(playsIn(y.year))
+
+		const second = await traceArtistHistory(fake.client, 'rj', NILS, { timezone: 'UTC', now: NOW, policy: policy(90) })
+
+		expect(second.complete).toBe(true)
+		expect(second.years).toEqual([
+			{ year: 2015, plays: 2, exact: true },
+			{ year: 2016, plays: 1, exact: true },
+			{ year: 2017, plays: 1, exact: true },
+		])
+	})
+
+	it('reports a Last.fm failure on one chart as partial, not a thrown error', async () => {
+		const { h } = await trace(
+			{
+				scrobbles: playsBy(NILS, at(2015, 2, 1), at(2016, 2, 1)),
+				failWhen: (method, args) => (method === 'getWeeklyArtistChart' && args[1] === at(2016, 1, 1, 0) ? 'HTTP 500' : undefined),
+			},
+			NILS,
+		)
+
+		expect(h.stoppedBy).toBe('lastfm_error')
+		expect(h.complete).toBe(false)
+		expect(h.years.find((y) => y.year === 2016)).toEqual({ year: 2016, plays: 0, exact: false })
+	})
+
+	it('rethrows an unknown user', async () => {
+		await expect(
+			trace(
+				{ scrobbles: [], failWhen: (method) => (method === 'getRecentTracks' ? 'Last.fm API error 6: User not found' : undefined) },
+				NILS,
+			),
+		).rejects.toThrow(/error 6/)
+	})
+
+	it('reports the deadline', async () => {
+		const { h } = await trace({ scrobbles: playsBy(NILS, at(2015, 2, 1)), delayMs: 20 }, NILS, { policy: policy(90, 5) })
+
+		expect(h.stoppedBy).toBe('deadline')
+		expect(h.complete).toBe(false)
+	})
+})
