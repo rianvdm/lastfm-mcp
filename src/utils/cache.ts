@@ -358,7 +358,9 @@ export const CacheKeys = {
 	trackInfo: (artist: string, track: string, username?: string) =>
 		`${encodeURIComponent(artist)}:${encodeURIComponent(track)}:${username || 'global'}`,
 
-	artistInfo: (artist: string, username?: string) => `${encodeURIComponent(artist)}:${username || 'global'}`,
+	// Autocorrected lookups get a suffix, so plain keys stay as they were
+	artistInfo: (artist: string, username?: string, autocorrect = false) =>
+		`${encodeURIComponent(artist)}:${username || 'global'}${autocorrect ? ':autocorrect' : ''}`,
 
 	albumInfo: (artist: string, album: string, username?: string) =>
 		`${encodeURIComponent(artist)}:${encodeURIComponent(album)}:${username || 'global'}`,

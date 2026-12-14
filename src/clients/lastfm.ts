@@ -600,15 +600,17 @@ export class LastfmClient {
 	}
 
 	/**
-	 * Get artist information
+	 * Get artist information. Last.fm doesn't autocorrect by default: "Paper Kites" returns its own record. With
+	 * `autocorrect` it returns the record Last.fm maps the name to ("The Paper Kites").
 	 */
-	async getArtistInfo(artist: string, username?: string): Promise<LastfmArtistInfoResponse> {
+	async getArtistInfo(artist: string, username?: string, autocorrect = false): Promise<LastfmArtistInfoResponse> {
 		const params: Record<string, string> = {
 			method: 'artist.getInfo',
 			artist,
 		}
 
 		if (username) params.username = username
+		if (autocorrect) params.autocorrect = '1'
 
 		return this.makeRequest<LastfmArtistInfoResponse>(params)
 	}

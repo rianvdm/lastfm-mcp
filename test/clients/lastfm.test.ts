@@ -326,6 +326,14 @@ describe('LastfmClient', () => {
 			expect(url).toContain('artist=Queen')
 			expect(url).toContain('track=Bohemian+Rhapsody')
 			expect(url).toContain('username=testuser')
+			expect(url).not.toContain('autocorrect')
+		})
+
+		it('should ask Last.fm to autocorrect the artist only when asked', async () => {
+			await client.getArtistInfo('Paper Kites', 'testuser', true)
+
+			const [url] = mockFetchWithRetry.mock.calls[0]
+			expect(url).toContain('autocorrect=1')
 		})
 
 		it('should call getTrackInfo without username', async () => {

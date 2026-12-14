@@ -61,3 +61,21 @@ export function formatTimestamp(unixSeconds: number, timezone = 'UTC'): string {
 		timeZone: tz,
 	}).format(new Date(unixSeconds * 1000))
 }
+
+/**
+ * Local midnight on day 1 of `month` (1–12; 13 rolls into January of the next year) in `timezone`, as Unix seconds.
+ */
+export function periodStartUTC(year: number, month: number, timezone: string): number {
+	const y = year + Math.floor((month - 1) / 12)
+	const m = ((month - 1) % 12) + 1
+	return getDayBoundsUTC(`${y}-${String(m).padStart(2, '0')}-01`, timezone).from
+}
+
+/** The calendar year and month (1–12) of a Unix timestamp in `timezone`. */
+export function localYearMonth(unixSeconds: number, timezone: string): { year: number; month: number } {
+	const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: 'numeric' }).formatToParts(
+		new Date(unixSeconds * 1000),
+	)
+	const part = (type: string) => Number(parts.find((p) => p.type === type)?.value)
+	return { year: part('year'), month: part('month') }
+}

@@ -122,12 +122,12 @@ export class CachedLastfmClient {
 	}
 
 	/**
-	 * Get artist information with caching (long TTL for static data)
+	 * Get artist information with caching (long TTL for static data). Autocorrected lookups have their own cache entry.
 	 */
-	async getArtistInfo(artist: string, username?: string): Promise<LastfmArtistInfoResponse> {
-		const cacheKey = CacheKeys.artistInfo(artist, username)
+	async getArtistInfo(artist: string, username?: string, autocorrect = false): Promise<LastfmArtistInfoResponse> {
+		const cacheKey = CacheKeys.artistInfo(artist, username, autocorrect)
 
-		return this.cache.getOrFetch('artistInfo', cacheKey, () => this.client.getArtistInfo(artist, username))
+		return this.cache.getOrFetch('artistInfo', cacheKey, () => this.client.getArtistInfo(artist, username, autocorrect))
 	}
 
 	/**

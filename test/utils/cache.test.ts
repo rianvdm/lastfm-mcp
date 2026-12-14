@@ -57,6 +57,13 @@ describe('SmartCache', () => {
 		vi.useRealTimers()
 	})
 
+	describe('CacheKeys.artistInfo', () => {
+		it('keeps the plain key and gives autocorrected lookups their own', () => {
+			expect(CacheKeys.artistInfo('Paper Kites', 'rj')).toBe('Paper%20Kites:rj')
+			expect(CacheKeys.artistInfo('Paper Kites', 'rj', true)).toBe('Paper%20Kites:rj:autocorrect')
+		})
+	})
+
 	describe('cache key generation', () => {
 		it('should generate unique cache keys for different types and identifiers', () => {
 			const key1 = cache['getCacheKey']('userRecentTracks', 'user1')

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatTimestamp, getDayBoundsUTC } from '../../src/utils/dateFormat'
+import { formatTimestamp, getDayBoundsUTC, localYearMonth, periodStartUTC } from '../../src/utils/dateFormat'
 
 describe('formatTimestamp', () => {
 	// Unix timestamp 1705359600 = 2024-01-15T23:00:00Z
@@ -55,5 +55,23 @@ describe('getDayBoundsUTC', () => {
 	it('returns a full 24-hour day for a UTC+5:30 timezone (India)', () => {
 		const { from, to } = getDayBoundsUTC('2026-03-16', 'Asia/Kolkata')
 		expect(to - from + 1).toBe(86400)
+	})
+})
+
+describe('periodStartUTC', () => {
+	it('returns local midnight on the first of the month', () => {
+		expect(periodStartUTC(2016, 1, 'UTC')).toBe(1451606400)
+		expect(periodStartUTC(2016, 1, 'Pacific/Auckland')).toBe(1451559600) // 2015-12-31T11:00Z
+	})
+
+	it('rolls month 13 into January of the next year', () => {
+		expect(periodStartUTC(2015, 13, 'UTC')).toBe(1451606400)
+	})
+})
+
+describe('localYearMonth', () => {
+	it('reads the year and month in the timezone', () => {
+		expect(localYearMonth(1451566800, 'Pacific/Auckland')).toEqual({ year: 2016, month: 1 }) // 2015-12-31T13:00Z
+		expect(localYearMonth(1451566800, 'UTC')).toEqual({ year: 2015, month: 12 })
 	})
 })
