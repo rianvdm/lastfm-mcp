@@ -32,11 +32,13 @@ const trackChart = [
 describe('weekly chart artist and limit filters', () => {
 	const tools = new Map<string, { meta: ToolMeta; handler: ToolHandler }>()
 	let artists: unknown
+	let tracks: unknown
 	let hasArtistKey: boolean
 
 	beforeEach(() => {
 		tools.clear()
 		artists = artistChart()
+		tracks = trackChart
 		hasArtistKey = true
 		const server = {
 			registerTool: (name: string, meta: ToolMeta, handler: ToolHandler) => {
@@ -45,7 +47,7 @@ describe('weekly chart artist and limit filters', () => {
 		}
 		const client = {
 			getWeeklyArtistChart: vi.fn(async () => ({ weeklyartistchart: hasArtistKey ? { artist: artists } : {} })),
-			getWeeklyTrackChart: vi.fn(async () => ({ weeklytrackchart: { track: trackChart } })),
+			getWeeklyTrackChart: vi.fn(async () => ({ weeklytrackchart: { track: tracks } })),
 		} as unknown as CachedLastfmClient
 		registerAuthenticatedTools(server as never, client, () => ({ username: 'rj', sessionKey: 'key' }))
 	})
@@ -153,6 +155,87 @@ describe('weekly chart artist and limit filters', () => {
 			const { meta } = tools.get('get_weekly_track_chart')!
 			expect(meta.inputSchema.safeParse({ limit: 0 }).success).toBe(false)
 			expect(meta.inputSchema.safeParse({ limit: 1001 }).success).toBe(false)
+		})
+	})
+	describe('cut-off charts', () => {
+		/** `rows` artists named Artist 1…N, play counts falling to `lastPlays` on the last row. */
+		const longArtistChart = (rows: number, lastPlays: number) =>
+			Array.from({ length: rows }, (_, i) => ({ name: `Artist ${i + 1}`, playcount: String(lastPlays + rows - 1 - i) }))
+
+		/** 1,000 tracks: Slowdive - Alison first with 9 plays, then other artists' tracks with 4 plays each. */
+		const longTrackChart = () => [
+			{ name: 'Alison', artist: { '#text': 'Slowdive' }, playcount: '9' },
+			...Array.from({ length: 999 }, (_, i) => ({ name: `Track ${i + 2}`, artist: { '#text': `Other ${i + 2}` }, playcount: '4' })),
+		]
+
+		const CUT_SUMMARY = "1,000 (Last.fm's limit, so this chart is cut off)"
+
+		beforeEach(() => {
+			artists = longArtistChart(1000, 2)
+			tracks = longTrackChart()
+		})
+
+		it('says an absent artist has at most N plays on a cut-off artist chart', async () => {
+			const text = await textOf('get_weekly_artist_chart', { artist: 'Paper Kites' })
+			expect(text).toContain(`"Paper Kites" isn't in the top 1,000 artists for this period, so it has at most 2 plays.`)
+			expect(text).toContain('Last.fm stops charts at 1,000 rows; narrow from/to (a month is usually complete) to check.')
+			expect(text).not.toContain("doesn't appear in this period")
+		})
+
+		it('still suggests near matches after the cut-off message', async () => {
+			const text = await textOf('get_weekly_artist_chart', { artist: 'tist 100' })
+			expect(text).toContain("isn't in the top 1,000 artists")
+			expect(text).toContain('Did you mean: Artist 100')
+		})
+
+		it('reports the cut in the unfiltered summary', async () => {
+			expect(await textOf('get_weekly_artist_chart')).toContain(CUT_SUMMARY)
+			expect(await textOf('get_weekly_track_chart')).toContain(CUT_SUMMARY)
+		})
+
+		it('reports the cut in the filtered summary', async () => {
+			expect(await textOf('get_weekly_artist_chart', { artist: 'Artist 3' })).toContain(CUT_SUMMARY)
+			expect(await textOf('get_weekly_track_chart', { artist: 'Slowdive' })).toContain(CUT_SUMMARY)
+		})
+
+		it('shows a match on a cut-off artist chart without the absence message', async () => {
+			const text = await textOf('get_weekly_artist_chart', { artist: 'artist 999' })
+			expect(text).toContain('Artist 999 (3 plays)')
+			expect(text).not.toContain("isn't in the top 1,000")
+		})
+
+		it('notes hidden tracks after matches on a cut-off track chart', async () => {
+			const text = await textOf('get_weekly_track_chart', { artist: 'slowdive' })
+			expect(text).toContain('Slowdive - Alison (9 plays)')
+			expect(text).toContain("Tracks by slowdive with 4 or fewer plays aren't shown (Last.fm stops charts at 1,000 rows).")
+		})
+
+		it('says an absent artist has at most N plays on a cut-off track chart', async () => {
+			const text = await textOf('get_weekly_track_chart', { artist: 'Bon Iver' })
+			expect(text).toContain(`"Bon Iver" isn't in the top 1,000 tracks for this period, so it has at most 4 plays.`)
+			expect(text).not.toContain("doesn't appear in this period")
+		})
+
+		it('uses the singular for a cut point of 1 play', async () => {
+			artists = longArtistChart(1000, 1)
+			const text = await textOf('get_weekly_artist_chart', { artist: 'Paper Kites' })
+			expect(text).toContain('so it has at most 1 play.')
+		})
+
+		it('treats a 999-row chart as complete', async () => {
+			artists = longArtistChart(999, 2)
+			const text = await textOf('get_weekly_artist_chart', { artist: 'Paper Kites' })
+			expect(text).toContain("doesn't appear in this period")
+			expect(text).not.toContain('cut off')
+			expect(text).toContain('**Total artists in this period:** 999')
+		})
+
+		it.each(['get_weekly_artist_chart', 'get_weekly_track_chart'])('describes the %s artist filter as limited to 1,000 rows', (name) => {
+			const { meta } = tools.get(name)!
+			const shape = (meta.inputSchema as unknown as { shape: Record<string, { description?: string }> }).shape
+			expect(shape.artist.description).toBe(
+				'Only show this artist (case-insensitive). Searches every row Last.fm returns, which is at most 1,000; long ranges get cut off, so a month is safer for rare artists.',
+			)
 		})
 	})
 })

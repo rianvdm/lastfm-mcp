@@ -36,7 +36,9 @@ const CHART_TO_DESCRIPTION =
 const ARTIST_FILTER_SCHEMA = z
 	.string()
 	.optional()
-	.describe('Only show this artist (case-insensitive). Searches the whole chart, not just the top rows.')
+	.describe(
+		'Only show this artist (case-insensitive). Searches every row Last.fm returns, which is at most 1,000; long ranges get cut off, so a month is safer for rare artists.',
+	)
 const CHART_LIMIT_SCHEMA = z.coerce
 	.number()
 	.min(1)
@@ -51,9 +53,28 @@ const formatPlays = (playcount: string) => `${playcount} ${playcount === '1' ? '
 /** The `, artist="…"` suffix that carries a chart's artist filter into a sibling chart call; empty without one. */
 const artistArg = (artistFilter: string | undefined) => (artistFilter ? `, artist=${JSON.stringify(artistFilter)}` : '')
 
-/** Message for an artist filter with no exact match, with up to 5 near-miss chart artists. */
-function formatArtistNotFound(query: string, suggestions: string[]): string {
-	const base = `${JSON.stringify(query)} doesn't appear in this period.`
+/** Last.fm returns at most this many rows from user.getWeeklyArtistChart and user.getWeeklyTrackChart, most-played first. */
+export const CHART_ROW_LIMIT = 1000
+
+/**
+ * Whether Last.fm cut a chart off at CHART_ROW_LIMIT rows, and the play count of its last row. Anything missing from a
+ * cut-off chart had at most `atMost` plays in the period. `playcounts` are the chart rows' counts in chart order.
+ */
+export function chartCut(playcounts: string[]): { cutOff: boolean; atMost: string } {
+	return { cutOff: playcounts.length >= CHART_ROW_LIMIT, atMost: playcounts.at(-1) ?? '' }
+}
+
+/** The summary count for a chart: the row count, or a note that the chart is cut off. */
+const formatChartSize = (rows: number, cutOff: boolean) => (cutOff ? "1,000 (Last.fm's limit, so this chart is cut off)" : String(rows))
+
+/**
+ * Message for an artist filter with no exact match, with up to 5 near-miss chart artists. On a cut-off chart (`cut`),
+ * absence only means fewer plays than the chart's last row, so the message gives that bound instead of "doesn't appear".
+ */
+function formatArtistNotFound(query: string, suggestions: string[], cut?: { atMost: string; rows: 'artists' | 'tracks' }): string {
+	const base = cut
+		? `${JSON.stringify(query)} isn't in the top 1,000 ${cut.rows} for this period, so it has at most ${formatPlays(cut.atMost)}. Last.fm stops charts at 1,000 rows; narrow from/to (a month is usually complete) to check.`
+		: `${JSON.stringify(query)} doesn't appear in this period.`
 	return suggestions.length > 0 ? `${base}\nDid you mean: ${suggestions.join(', ')}?` : base
 }
 
@@ -817,7 +838,7 @@ ${chartList}
 			title: 'Weekly artist chart',
 			annotations: LASTFM_READ,
 			description:
-				'Get artist listening data for a specific time period - REQUIRES AUTHENTICATION. Perfect for temporal queries like "what artists was I into in 2023". Any from/to Unix range works (a week, a month, a year). Set `artist` to find one artist anywhere in the chart, not just the top rows.',
+				'Get artist listening data for a specific time period - REQUIRES AUTHENTICATION. Perfect for temporal queries like "what artists was I into in 2023". Any from/to Unix range works (a week, a month, a year). Set `artist` to find one artist in the chart (Last.fm returns at most 1,000 rows, so long ranges get cut off).',
 			inputSchema: z.object({
 				username: z.string().optional().describe('Last.fm username (defaults to authenticated user)'),
 				from: z.coerce.number().optional().describe(CHART_FROM_DESCRIPTION),
@@ -837,6 +858,7 @@ ${chartList}
 				const data = await client.getWeeklyArtistChart(effectiveUsername, from, to)
 
 				const artists = toArray(data.weeklyartistchart.artist)
+				const cut = chartCut(artists.map((a) => a.playcount))
 				const periodInfo = from && to ? `${formatTimestamp(from)} to ${formatTimestamp(to)}` : 'Most Recent Week'
 
 				let artistList: string
@@ -858,15 +880,16 @@ ${chartList}
 										artists.map((a) => a.name),
 										artistFilter,
 									),
+									cut.cutOff ? { atMost: cut.atMost, rows: 'artists' } : undefined,
 								)
-					summary = `📊 **Total artists in this period:** ${artists.length}`
+					summary = `📊 **Total artists in this period:** ${formatChartSize(artists.length, cut.cutOff)}`
 					focusArtist = matches[0]?.artist.name
 				} else {
 					artistList = artists
 						.slice(0, limit)
 						.map((a, index) => `${index + 1}. ${a.name} (${a.playcount} plays)`)
 						.join('\n')
-					summary = `📊 **Total artists in this period:** ${artists.length}\n${artists.length > limit ? `\n📝 **Note:** Showing top ${limit} artists only` : ''}`
+					summary = `📊 **Total artists in this period:** ${formatChartSize(artists.length, cut.cutOff)}\n${artists.length > limit ? `\n📝 **Note:** Showing top ${limit} artists only` : ''}`
 				}
 
 				const nextSteps = buildNextSteps(
@@ -914,7 +937,7 @@ ${summary}${nextSteps}`,
 			title: 'Weekly track chart',
 			annotations: LASTFM_READ,
 			description:
-				'Get track listening data for a specific time period - REQUIRES AUTHENTICATION. Perfect for temporal queries like "what songs was I obsessed with in summer 2023". Any from/to Unix range works (a week, a month, a year). Set `artist` to find every track by one artist anywhere in the chart, not just the top rows.',
+				'Get track listening data for a specific time period - REQUIRES AUTHENTICATION. Perfect for temporal queries like "what songs was I obsessed with in summer 2023". Any from/to Unix range works (a week, a month, a year). Set `artist` to find every track by one artist in the chart (Last.fm returns at most 1,000 rows, so long ranges get cut off).',
 			inputSchema: z.object({
 				username: z.string().optional().describe('Last.fm username (defaults to authenticated user)'),
 				from: z.coerce.number().optional().describe(CHART_FROM_DESCRIPTION),
@@ -934,6 +957,7 @@ ${summary}${nextSteps}`,
 				const data = await client.getWeeklyTrackChart(effectiveUsername, from, to)
 
 				const tracks = toArray(data.weeklytrackchart.track)
+				const cut = chartCut(tracks.map((t) => t.playcount))
 				const periodInfo = from && to ? `${formatTimestamp(from)} to ${formatTimestamp(to)}` : 'Most Recent Week'
 
 				let trackList: string
@@ -944,6 +968,10 @@ ${summary}${nextSteps}`,
 					const matches = tracks.flatMap((t, index) =>
 						isSameArtist(t.artist['#text'], artistFilter) ? [{ track: t, position: index + 1 }] : [],
 					)
+					// On a cut-off chart, the artist's tracks below the last row's play count are missing, matches or not
+					const hiddenTracksNote = cut.cutOff
+						? `\nTracks by ${artistFilter} with ${cut.atMost} or fewer plays aren't shown (Last.fm stops charts at 1,000 rows).`
+						: ''
 					trackList =
 						matches.length > 0
 							? matches
@@ -951,22 +979,23 @@ ${summary}${nextSteps}`,
 										({ track: t, position }) =>
 											`#${position} of ${formatCount(tracks.length)} · ${t.artist['#text']} - ${t.name} (${formatPlays(t.playcount)})`,
 									)
-									.join('\n')
+									.join('\n') + hiddenTracksNote
 							: formatArtistNotFound(
 									artistFilter,
 									suggestArtistNames(
 										tracks.map((t) => t.artist['#text']),
 										artistFilter,
 									),
+									cut.cutOff ? { atMost: cut.atMost, rows: 'tracks' } : undefined,
 								)
-					summary = `📊 **Total tracks in this period:** ${tracks.length}`
+					summary = `📊 **Total tracks in this period:** ${formatChartSize(tracks.length, cut.cutOff)}`
 					focusTrack = matches[0]?.track
 				} else {
 					trackList = tracks
 						.slice(0, limit)
 						.map((t, index) => `${index + 1}. ${t.artist['#text']} - ${t.name} (${t.playcount} plays)`)
 						.join('\n')
-					summary = `📊 **Total tracks in this period:** ${tracks.length}\n${tracks.length > limit ? `\n📝 **Note:** Showing top ${limit} tracks only` : ''}`
+					summary = `📊 **Total tracks in this period:** ${formatChartSize(tracks.length, cut.cutOff)}\n${tracks.length > limit ? `\n📝 **Note:** Showing top ${limit} tracks only` : ''}`
 				}
 
 				const nextSteps = buildNextSteps(
