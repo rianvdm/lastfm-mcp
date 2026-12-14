@@ -10,6 +10,7 @@ import { formatRecommendations } from '../../recommendations/format'
 import { LASTFM_READ, LOCAL_READ } from './annotations'
 import { isSameArtist, suggestArtistNames } from './artistMatch'
 import { describeArtistScan, isNowPlaying, scanArtistScrobbles } from './artistScan'
+import { chartCut } from './chartLimit'
 import { AUTHENTICATED_TOOL_CATALOG, PUBLIC_TOOL_CATALOG, renderToolList } from './catalog'
 import { toolError } from './error-handler'
 import { formatArtist, toArray } from './formatters'
@@ -52,17 +53,6 @@ const formatPlays = (playcount: string) => `${playcount} ${playcount === '1' ? '
 
 /** The `, artist="…"` suffix that carries a chart's artist filter into a sibling chart call; empty without one. */
 const artistArg = (artistFilter: string | undefined) => (artistFilter ? `, artist=${JSON.stringify(artistFilter)}` : '')
-
-/** Last.fm returns at most this many rows from user.getWeeklyArtistChart and user.getWeeklyTrackChart, most-played first. */
-export const CHART_ROW_LIMIT = 1000
-
-/**
- * Whether Last.fm cut a chart off at CHART_ROW_LIMIT rows, and the play count of its last row. Anything missing from a
- * cut-off chart had at most `atMost` plays in the period. `playcounts` are the chart rows' counts in chart order.
- */
-export function chartCut(playcounts: string[]): { cutOff: boolean; atMost: string } {
-	return { cutOff: playcounts.length >= CHART_ROW_LIMIT, atMost: playcounts.at(-1) ?? '' }
-}
 
 /** The summary count for a chart: the row count, or a note that the chart is cut off. */
 const formatChartSize = (rows: number, cutOff: boolean) => (cutOff ? "1,000 (Last.fm's limit, so this chart is cut off)" : String(rows))
