@@ -1,5 +1,5 @@
 // ABOUTME: Artist-name matching helpers for tools that filter Last.fm history by artist.
-// ABOUTME: Exact case-insensitive matching plus "did you mean" suggestions for near misses.
+// ABOUTME: Exact case-insensitive matching, close-spelling keys, and "did you mean" suggestions for near misses.
 
 const MIN_CONTAINED_NAME_LENGTH = 3
 
@@ -11,6 +11,28 @@ export function normalizeArtistName(name: string): string {
 /** True when both names are the same artist after normalisation. */
 export function isSameArtist(a: string, b: string): boolean {
 	return normalizeArtistName(a) === normalizeArtistName(b)
+}
+
+/**
+ * A key that close spellings of one artist share: no case, accents, leading "the ", or punctuation, and "&" read as
+ * "and". "The Paper Kites", "paper kites" and "Paper-Kites" share one. A name with no letters or digits left keys by
+ * its normalised form, which still holds punctuation, so it can't collide with a real key.
+ */
+export function artistKey(name: string): string {
+	const key = name
+		.toLowerCase()
+		.normalize('NFKD')
+		.replace(/\p{M}/gu, '')
+		.trim()
+		.replace(/&/g, ' and ')
+		.replace(/^the\s+/, '')
+		.replace(/[^\p{L}\p{N}]/gu, '')
+	return key || normalizeArtistName(name)
+}
+
+/** True when both names are close spellings of the same artist (see artistKey). */
+export function isSameArtistKey(a: string, b: string): boolean {
+	return artistKey(a) === artistKey(b)
 }
 
 /**
