@@ -249,47 +249,30 @@ git add src/recommendations/format.ts test/
 git commit -m "Credit Last.fm in recommendations and guard every data tool"
 ```
 
-### Task 5: Server instructions and non-affiliation copy
+### Task 5: Non-affiliation copy
 
 **Files:**
-- Modify: `src/mcp/server.ts` (instructions array, about line 56)
-- Modify: `test/mcp/server.test.ts` (new instructions test), `test/mcp/__snapshots__/server.test.ts.snap` (regenerated if it captures instructions)
 - Modify: `src/pages/landing.html` (footer, about line 914)
 - Modify: `README.md` (licence line, about line 218)
+- Possibly modify: `src/pages/landing.ts` (`LANDING_PAGE_UPDATED`)
 
-- [ ] **Step 1: Write the failing test**
+The server instructions stay as they are: Rian decided on 2026-12-17 not to ask assistants to credit Last.fm, so the credit lives only in tool results.
 
-In `test/mcp/server.test.ts`, next to `'names get_music_recommendations in the server instructions'`:
+- [ ] **Step 1: Update the copy**
 
-```typescript
-it('asks assistants to credit Last.fm in the server instructions', () => {
-	expect(instructions).toContain('Results come from Last.fm. When you present them, credit "Data from Last.fm" and keep the Last.fm link from the result.')
-})
-```
-
-(Read `instructions` the way the neighbouring test does.)
-
-- [ ] **Step 2: Run to verify it fails**
-
-Run: `npx vitest run test/mcp/server.test.ts`
-Expected: FAIL on the new test only.
-
-- [ ] **Step 3: Implement**
-
-- `src/mcp/server.ts`: add the exact sentence above as its own line after the "Most tool responses end with a \"Next steps\" block…" line, separated by `''`.
 - `src/pages/landing.html` footer `<p>`: `Made by <a href="https://elezea.com">Rian van der Merwe</a> · Built on the <a href="https://www.last.fm/api">Last.fm API</a> · An independent, unofficial integration, not affiliated with or endorsed by Last.fm`. Bump `LANDING_PAGE_UPDATED` in `src/pages/landing.ts` to `2026-12-17` if that constant tracks copy changes (read its comment).
 - `README.md` line 218: `MIT. Built on the [Last.fm API](https://www.last.fm/api). Last.fm MCP is an independent, unofficial integration that isn't affiliated with or endorsed by Last.fm.`
 
-- [ ] **Step 4: Run the full checks**
+- [ ] **Step 2: Run the full checks**
 
-Run: `npx vitest run -u test/mcp/server.test.ts && npm test && npm run lint && npm run format:check && npm run build`
-Expected: all PASS. Inspect the snapshot diff: only the instructions text may change.
+Run: `npm test && npm run lint && npm run format:check && npm run build`
+Expected: all PASS. `test/pages/landing.test.ts` may assert on the footer or the updated date; if it fails, update its expectation to the new copy and say so in the commit message.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 3: Commit**
 
 ```bash
-git add src/mcp/server.ts src/pages/landing.html src/pages/landing.ts README.md test/mcp/
-git commit -m "Ask assistants to credit Last.fm and use the agreed non-affiliation wording"
+git add src/pages/landing.html src/pages/landing.ts README.md test/pages/
+git commit -m "Use the agreed non-affiliation wording on the landing page and README"
 ```
 
 ## Closing checks

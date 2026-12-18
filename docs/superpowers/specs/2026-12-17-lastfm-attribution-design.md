@@ -17,7 +17,6 @@ Today no tool result credits Last.fm, and the only Last.fm link is the profile U
 
 - Every successful result from the 19 tools that return Last.fm data ends with a "Data from Last.fm" line that links to the most relevant Last.fm page.
 - A tool added later can't ship without the line: a test fails if one leaves it out.
-- Assistants are asked, through the server instructions, to keep the credit and link when they present results.
 - The landing page and README use the agreed non-affiliation wording.
 
 ## Non-goals
@@ -72,7 +71,7 @@ Rian picked 1 on 2026-12-17. Scope (option A, also picked by Rian): links on sin
 
 User-page links use the username the result is about (the `username` argument when given), not always the signed-in user.
 
-**Server instructions.** Add one line to the instructions in `src/mcp/server.ts`: results come from Last.fm, and when presenting them, credit "Data from Last.fm" and keep the Last.fm link. Update the server snapshot.
+**Server instructions.** Unchanged. Rian decided on 2026-12-17 not to ask assistants to credit Last.fm: an instruction would make the credit show up in most replies, and the promise to Last.fm is about tool results, which carry it on every call. Whether the model passes the credit or link on is left to the model.
 
 **Copy.** Landing page footer and README licence line read "an independent, unofficial integration that isn't affiliated with or endorsed by Last.fm" (or a phrasing that keeps every part of it). Keep "Built on the Last.fm API".
 
@@ -85,4 +84,3 @@ User-page links use the username the result is about (the `username` argument wh
 
 - How Last.fm encodes names in URLs. Spaces become `+`; check a handful of awkward names (AC/DC, Sigur Rós, "Weird Al" Yankovic, a name with `+`) against live last.fm pages before settling the encoder. Last.fm's `url` fields show the canonical form.
 - How the guard test reaches all 19 tools: extend the existing tool-test helpers or build a small harness.
-- Exact wording of the server instruction line.
