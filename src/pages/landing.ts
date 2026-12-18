@@ -5,15 +5,15 @@ import landing from './landing.html'
 import { fillPlaceholders } from './template'
 
 /** When the landing page last changed (ISO date). The sitemap's <lastmod>; update it with any change to the page. */
-export const LANDING_PAGE_UPDATED = '2026-12-17'
+export const LANDING_PAGE_UPDATED = '2026-12-18'
 
 /**
  * The hero's "In x.y.z: …" line. Update both fields in every release PR: a test fails when `version` doesn't match
  * SERVER_VERSION, so the line can't announce a new version with the previous release's blurb.
  */
 export const LATEST_RELEASE = {
-	version: '2.9.1',
-	blurb: 'trace any artist through your whole listening history',
+	version: '2.9.2',
+	blurb: 'results credit Last.fm and link back to its pages',
 }
 
 const SITE_URL = 'https://lastfm-mcp.com/'
