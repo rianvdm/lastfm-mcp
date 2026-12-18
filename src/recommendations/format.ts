@@ -2,6 +2,7 @@
 // ABOUTME: Writes each pick's reason from the user's own data, its starters and link, the partial note, empty states and Next steps.
 
 import { buildNextSteps } from '../utils/breadcrumb'
+import { buildLastfmCredit, buildLastfmPickLine, lastfmArtistUrl, lastfmUserUrl } from '../utils/lastfm-attribution'
 import { buildListenToMoreLine } from '../utils/listentomore-link'
 import { MAX_EXCLUDE, type Pick, type RecommendationResult } from './engine'
 import { normaliseArtist } from './scoring'
@@ -43,17 +44,19 @@ const ALL_FILTERED = 'Everything that matched is already in your library or excl
  */
 export function formatRecommendations(result: RecommendationResult, request: RecommendationRequest = { exclude: [] }): string {
 	const heading = `🎯 **New music for ${result.username}**${result.genre ? ` · ${result.genre}` : ''}`
+	const credit = buildLastfmCredit(lastfmUserUrl(result.username, 'library'))
 
-	if (result.emptyHistory) return `${heading}\n\n${EMPTY_HISTORY}`
+	if (result.emptyHistory) return `${heading}\n\n${EMPTY_HISTORY}\n\n${credit}`
 	if (result.genreNotFound) {
-		return `${heading}\n\nLast.fm has no artists tagged "${result.genre}". Try a broader or differently spelled genre.`
+		return `${heading}\n\nLast.fm has no artists tagged "${result.genre}". Try a broader or differently spelled genre.\n\n${credit}`
 	}
 	// With nothing back from a cut-short call, "ask again" is the useful advice, not "already in your library"
-	if (result.picks.length === 0) return `${heading}\n\n${result.partial ? PARTIAL_NOTE : ALL_FILTERED}`
+	if (result.picks.length === 0) return `${heading}\n\n${result.partial ? PARTIAL_NOTE : ALL_FILTERED}\n\n${credit}`
 
 	const libraryNote = libraryNoteFor(result)
 	const sections = [heading, ...result.picks.map((pick, index) => formatPick(pick, index + 1, result.genre, libraryNote))]
 	if (result.partial) sections.push(PARTIAL_NOTE)
+	sections.push(credit)
 
 	return sections.join('\n\n') + nextSteps(result, request)
 }
@@ -70,6 +73,7 @@ function formatPick(pick: Pick, number: number, genre: string | undefined, libra
 	if (starters.length > 0) lines.push(`Start with: ${starters.join(' · ')}`)
 	const link = buildListenToMoreLine({ type: 'artist', artist: pick.name })
 	if (link) lines.push(link)
+	lines.push(buildLastfmPickLine(lastfmArtistUrl(pick.name)))
 	return lines.join('\n')
 }
 

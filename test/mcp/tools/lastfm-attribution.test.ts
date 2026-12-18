@@ -38,8 +38,25 @@ function stubClient() {
 		getWeeklyChartList: vi.fn(),
 		getWeeklyArtistChart: vi.fn(),
 		getWeeklyTrackChart: vi.fn(),
+		getTagTopArtists: vi.fn(),
+		getRecommendationCandidates: vi.fn(),
 	}
 }
+
+/** One seed artist (Slowdive) with one similar artist (Mojave 3), as the recommendation engine reads them. */
+function useRecommendations(c: StubClient): void {
+	c.getTopArtists.mockResolvedValue({ topartists: { artist: [{ name: 'Slowdive', playcount: '1', url: '' }], '@attr': total(1) } })
+	c.getSimilarArtists.mockResolvedValue({ similarartists: { artist: [{ name: 'Mojave 3', match: '0.9', url: '' }] } })
+	c.getTagTopArtists.mockResolvedValue({ topartists: { artist: [] } })
+	c.getArtistTopAlbums.mockResolvedValue({ topalbums: { album: [{ name: 'Excuses for Travellers' }] } })
+	c.getArtistTopTracks.mockResolvedValue({ toptracks: { track: [{ name: 'Who Do You Love' }] } })
+	c.getRecommendationCandidates.mockImplementation((_username: string, _genre: string | undefined, build: () => Promise<unknown>) =>
+		build(),
+	)
+}
+
+/** Tools that report on the server or the session rather than Last.fm data, so they carry no credit. */
+const EXEMPT_TOOLS = ['ping', 'server_info', 'lastfm_auth_status']
 
 const KITES = 'The Paper Kites'
 const KITES_SCROBBLES = [
@@ -52,7 +69,9 @@ function useHistory(client: StubClient): void {
 	Object.assign(client, fakeLastfmHistory({ scrobbles: KITES_SCROBBLES }).client)
 }
 
-const total = (n: number) => ({ total: String(n) })
+function total(n: number) {
+	return { total: String(n) }
+}
 
 type StubClient = ReturnType<typeof stubClient>
 
@@ -298,6 +317,13 @@ const CASES: CreditCase[] = [
 		url: 'https://www.last.fm/user/rj/library/music/The+Paper+Kites',
 		setup: useHistory,
 	},
+	{
+		name: 'get_music_recommendations',
+		tool: 'get_music_recommendations',
+		args: {},
+		url: 'https://www.last.fm/user/rj/library',
+		setup: useRecommendations,
+	},
 ]
 
 describe('Last.fm credit in tool results', () => {
@@ -329,6 +355,32 @@ describe('Last.fm credit in tool results', () => {
 	it.each(CASES)('$name', async ({ tool, args, url, setup }) => {
 		setup(client)
 		expectCredit(await textOf(tool, args), url)
+	})
+
+	it('links each recommended artist to its Last.fm page, under its ListenToMore line', async () => {
+		useRecommendations(client)
+		const text = await textOf('get_music_recommendations', {})
+		expect(text).toMatch(/\*\*ListenToMore:\*\*[^\n]*Mojave\+3[^\n]*\n\*\*Last\.fm:\*\* https:\/\/www\.last\.fm\/music\/Mojave\+3\n/)
+	})
+
+	it('covers every data tool', () => {
+		const dataTools = [...tools.keys()].filter((name) => !EXEMPT_TOOLS.includes(name)).sort()
+		const covered = [...new Set(CASES.map((c) => c.tool))].sort()
+		expect(
+			dataTools.filter((name) => !covered.includes(name)),
+			'data tools with no credit case',
+		).toEqual([])
+		expect(dataTools).toEqual(covered)
+		expect(dataTools).toHaveLength(19)
+	})
+
+	it.each(EXEMPT_TOOLS)('leaves the credit off %s', async (tool) => {
+		expect(await textOf(tool, {})).not.toContain(CREDIT)
+	})
+
+	it('leaves the credit off tool errors', async () => {
+		client.getArtistInfo.mockRejectedValue(new Error('boom'))
+		expect(await textOf('get_artist_info', { artist: 'Radiohead' })).not.toContain(CREDIT)
 	})
 
 	it('leaves the credit off the sign-in message', async () => {
