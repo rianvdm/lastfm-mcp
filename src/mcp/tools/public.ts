@@ -5,6 +5,7 @@ import { z } from 'zod'
 
 import { CachedLastfmClient } from '../../clients/cachedLastfm'
 import { buildNextSteps, lookupUsername } from '../../utils/breadcrumb'
+import { buildLastfmCredit, lastfmAlbumUrl, lastfmArtistUrl, lastfmTrackUrl, preferUrl } from '../../utils/lastfm-attribution'
 import { buildListenToMoreLine } from '../../utils/listentomore-link'
 import { PROTOCOL_VERSION, SERVER_VERSION } from '../protocol'
 import { LASTFM_READ, LOCAL_READ } from './annotations'
@@ -141,7 +142,9 @@ ${userStats}
 
 ${data.track.wiki?.summary ? `**Description:** ${data.track.wiki.summary.replace(/<[^>]*>/g, '')}` : ''}
 
-${!username ? '*Note: Sign in to see your personal listening stats for this track*' : ''}${nextSteps}`,
+${!username ? '*Note: Sign in to see your personal listening stats for this track*' : ''}
+
+${buildLastfmCredit(preferUrl(data.track.url, () => lastfmTrackUrl(trackArtist, data.track.name)))}${nextSteps}`,
 						},
 					],
 				}
@@ -206,7 +209,9 @@ ${data.artist.bio?.summary ? `**Bio:** ${data.artist.bio.summary.replace(/<[^>]*
 
 ${buildListenToMoreLine({ type: 'artist', artist: data.artist.name })}
 
-${!username ? '*Note: Sign in to see your personal listening stats for this artist*' : ''}${nextSteps}`,
+${!username ? '*Note: Sign in to see your personal listening stats for this artist*' : ''}
+
+${buildLastfmCredit(preferUrl(data.artist.url, () => lastfmArtistUrl(data.artist.name)))}${nextSteps}`,
 						},
 					],
 				}
@@ -284,7 +289,9 @@ ${data.album.wiki?.summary ? `**Description:** ${data.album.wiki.summary.replace
 
 ${buildListenToMoreLine({ type: 'album', artist: albumArtist, album: data.album.name })}
 
-${!username ? '*Note: Sign in to see your personal listening stats for this album*' : ''}${nextSteps}`,
+${!username ? '*Note: Sign in to see your personal listening stats for this album*' : ''}
+
+${buildLastfmCredit(preferUrl(data.album.url, () => lastfmAlbumUrl(albumArtist, data.album.name)))}${nextSteps}`,
 						},
 					],
 				}
@@ -329,7 +336,9 @@ ${!username ? '*Note: Sign in to see your personal listening stats for this albu
 							type: 'text',
 							text: `🎵 **Top Tracks by ${artist}**
 
-${trackList}${nextSteps}`,
+${trackList}
+
+${buildLastfmCredit(lastfmArtistUrl(artist))}${nextSteps}`,
 						},
 					],
 				}
@@ -376,7 +385,9 @@ ${trackList}${nextSteps}`,
 							type: 'text',
 							text: `💿 **Top Albums by ${artist}**
 
-${albumList}${nextSteps}`,
+${albumList}
+
+${buildLastfmCredit(lastfmArtistUrl(artist))}${nextSteps}`,
 						},
 					],
 				}
@@ -420,7 +431,9 @@ ${albumList}${nextSteps}`,
 							type: 'text',
 							text: `🎤 **Artists Similar to ${artist}**
 
-${artistList}${nextSteps}`,
+${artistList}
+
+${buildLastfmCredit(lastfmArtistUrl(artist))}${nextSteps}`,
 						},
 					],
 				}
@@ -470,7 +483,9 @@ ${artistList}${nextSteps}`,
 							type: 'text',
 							text: `🎵 **Tracks Similar to ${track} by ${artist}**
 
-${trackList}${nextSteps}`,
+${trackList}
+
+${buildLastfmCredit(lastfmTrackUrl(artist, track))}${nextSteps}`,
 						},
 					],
 				}
