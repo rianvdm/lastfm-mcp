@@ -85,5 +85,14 @@ describe('lastfm-attribution', () => {
 		it('falls back when the API URL is missing', () => {
 			expect(preferUrl(undefined, () => 'fallback')).toBe('fallback')
 		})
+
+		it('drops the +noredirect segment Last.fm adds to some artist URLs', () => {
+			expect(preferUrl('https://www.last.fm/music/+noredirect/Sigur+R%C3%B3s', () => 'fallback')).toBe(
+				'https://www.last.fm/music/Sigur+R%C3%B3s',
+			)
+			expect(preferUrl('https://www.last.fm/music/+noredirect/Slowdive/_/Alison', () => 'fallback')).toBe(
+				'https://www.last.fm/music/Slowdive/_/Alison',
+			)
+		})
 	})
 })

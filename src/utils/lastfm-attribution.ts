@@ -54,7 +54,11 @@ export function lastfmUserArtistUrl(username: string, artist: string): string {
 	return `${lastfmUserUrl(username, 'library')}/music/${enc(artist)}`
 }
 
-/** The URL Last.fm returned when it's a non-empty string; otherwise the built one. */
+/**
+ * The URL Last.fm returned when it's a non-empty string; otherwise the built one.
+ * Last.fm sometimes returns `/music/+noredirect/<artist>`, which only switches off its name autocorrect;
+ * the credit links the plain page instead.
+ */
 export function preferUrl(apiUrl: string | undefined, fallback: () => string): string {
-	return apiUrl ? apiUrl : fallback()
+	return apiUrl ? apiUrl.replace(`${LASTFM}/music/+noredirect/`, `${LASTFM}/music/`) : fallback()
 }
