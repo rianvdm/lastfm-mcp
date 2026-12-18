@@ -338,7 +338,7 @@ ${buildLastfmCredit(preferUrl(data.album.url, () => lastfmAlbumUrl(albumArtist, 
 
 ${trackList}
 
-${buildLastfmCredit(lastfmArtistUrl(artist))}${nextSteps}`,
+${buildLastfmCredit(lastfmArtistUrl(data.toptracks['@attr']?.artist || artist))}${nextSteps}`,
 						},
 					],
 				}
@@ -387,7 +387,7 @@ ${buildLastfmCredit(lastfmArtistUrl(artist))}${nextSteps}`,
 
 ${albumList}
 
-${buildLastfmCredit(lastfmArtistUrl(artist))}${nextSteps}`,
+${buildLastfmCredit(lastfmArtistUrl(data.topalbums['@attr']?.artist || artist))}${nextSteps}`,
 						},
 					],
 				}

@@ -6,14 +6,22 @@ const LASTFM = 'https://www.last.fm'
 /** The Last.fm pages under a user's profile that results link to. */
 export type LastfmUserSection = 'library' | 'library/artists' | 'library/albums' | 'library/tracks' | 'loved'
 
+/**
+ * Wraps a URL as a Markdown autolink. A bare URL ending in "." or an unmatched ")" (T.N.T., Sunn O))))
+ * loses that character when a Markdown renderer auto-links it; inside <...> the whole URL is the link.
+ */
+function autolink(url: string): string {
+	return `<${url}>`
+}
+
 /** The last line of every data tool's result body, above any Next steps block. */
 export function buildLastfmCredit(url: string): string {
-	return `**Data from Last.fm** → ${url}`
+	return `**Data from Last.fm** → ${autolink(url)}`
 }
 
 /** The link under each recommended artist, next to its ListenToMore line. */
 export function buildLastfmPickLine(url: string): string {
-	return `**Last.fm:** ${url}`
+	return `**Last.fm:** ${autolink(url)}`
 }
 
 /**

@@ -16,12 +16,21 @@ import {
 describe('lastfm-attribution', () => {
 	describe('credit lines', () => {
 		it('builds the "Data from Last.fm" credit with the link', () => {
-			expect(buildLastfmCredit('https://www.last.fm/music/Radiohead')).toBe('**Data from Last.fm** → https://www.last.fm/music/Radiohead')
+			expect(buildLastfmCredit('https://www.last.fm/music/Radiohead')).toBe('**Data from Last.fm** → <https://www.last.fm/music/Radiohead>')
 		})
 
 		it('builds the per-pick Last.fm line', () => {
-			expect(buildLastfmPickLine('https://www.last.fm/music/Slowdive')).toBe('**Last.fm:** https://www.last.fm/music/Slowdive')
+			expect(buildLastfmPickLine('https://www.last.fm/music/Slowdive')).toBe('**Last.fm:** <https://www.last.fm/music/Slowdive>')
 		})
+
+		// A bare URL ending in "." or an unmatched ")" loses that character when Markdown auto-links it; <...> keeps the whole URL.
+		it.each([['https://www.last.fm/music/AC%2FDC/_/T.N.T.'], ['https://www.last.fm/music/Sunn+O)))']])(
+			'wraps %s in angle brackets so trailing punctuation stays in the link',
+			(url) => {
+				expect(buildLastfmCredit(url)).toBe(`**Data from Last.fm** → <${url}>`)
+				expect(buildLastfmPickLine(url)).toBe(`**Last.fm:** <${url}>`)
+			},
+		)
 	})
 
 	describe('lastfmArtistUrl', () => {

@@ -1,9 +1,12 @@
 // ABOUTME: Tests that every tool returning Last.fm data ends its result with the "Data from Last.fm" credit and the right link.
 // ABOUTME: Registers the public and authenticated tools against one stub client and runs a table of cases, one or more per tool.
+import { env } from 'cloudflare:test'
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { z } from 'zod'
 
 import type { CachedLastfmClient } from '../../../src/clients/cachedLastfm'
+import { createMcpServer } from '../../../src/mcp/server'
 import { registerAuthenticatedTools } from '../../../src/mcp/tools/authenticated'
 import { registerPublicTools } from '../../../src/mcp/tools/public'
 import { fakeLastfmHistory } from '../../helpers/fakeLastfmHistory'
@@ -85,7 +88,7 @@ interface CreditCase {
 
 /** The credit appears exactly once, carries `url`, and sits above the Next steps block when there is one. */
 function expectCredit(text: string, url: string): void {
-	const line = `${CREDIT} → ${url}`
+	const line = `${CREDIT} → <${url}>`
 	expect(text).toContain(line)
 	expect(text.split(CREDIT).length - 1).toBe(1)
 	const nextSteps = text.indexOf(NEXT_STEPS)
@@ -169,6 +172,24 @@ const CASES: CreditCase[] = [
 		args: { artist: 'Sigur Rós' },
 		url: 'https://www.last.fm/music/Sigur+R%C3%B3s',
 		setup: (c) => c.getArtistTopAlbums.mockResolvedValue({ topalbums: { album: [{ name: 'Takk...', playcount: '9' }] } }),
+	},
+	{
+		name: 'get_artist_top_tracks links to the artist Last.fm resolved, not the name passed with an mbid',
+		tool: 'get_artist_top_tracks',
+		args: { artist: 'Madonna', mbid: 'bfcc6d75-a6a5-4bc6-8282-47aec8531818' },
+		url: 'https://www.last.fm/music/Cher',
+		setup: (c) =>
+			c.getArtistTopTracks.mockResolvedValue({
+				toptracks: { track: [{ name: 'Believe', playcount: '9', listeners: '3' }], '@attr': { artist: 'Cher' } },
+			}),
+	},
+	{
+		name: 'get_artist_top_albums links to the artist Last.fm resolved, not the name passed with an mbid',
+		tool: 'get_artist_top_albums',
+		args: { artist: 'Madonna', mbid: 'bfcc6d75-a6a5-4bc6-8282-47aec8531818' },
+		url: 'https://www.last.fm/music/Cher',
+		setup: (c) =>
+			c.getArtistTopAlbums.mockResolvedValue({ topalbums: { album: [{ name: 'Believe', playcount: '9' }], '@attr': { artist: 'Cher' } } }),
 	},
 	{
 		name: 'get_similar_artists',
@@ -360,18 +381,26 @@ describe('Last.fm credit in tool results', () => {
 	it('links each recommended artist to its Last.fm page, under its ListenToMore line', async () => {
 		useRecommendations(client)
 		const text = await textOf('get_music_recommendations', {})
-		expect(text).toMatch(/\*\*ListenToMore:\*\*[^\n]*Mojave\+3[^\n]*\n\*\*Last\.fm:\*\* https:\/\/www\.last\.fm\/music\/Mojave\+3\n/)
+		expect(text).toMatch(/\*\*ListenToMore:\*\*[^\n]*Mojave\+3[^\n]*\n\*\*Last\.fm:\*\* <https:\/\/www\.last\.fm\/music\/Mojave\+3>\n/)
 	})
 
-	it('covers every data tool', () => {
-		const dataTools = [...tools.keys()].filter((name) => !EXEMPT_TOOLS.includes(name)).sort()
+	it('covers every data tool the production server advertises', async () => {
+		const { server } = createMcpServer(env)
+		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+		const mcpClient = new Client({ name: 'attribution-guard', version: '0.0.0' })
+		await Promise.all([server.connect(serverTransport), mcpClient.connect(clientTransport)])
+		const { tools: advertised } = await mcpClient.listTools()
+
+		const dataTools = advertised
+			.map((t) => t.name)
+			.filter((name) => !EXEMPT_TOOLS.includes(name))
+			.sort()
 		const covered = [...new Set(CASES.map((c) => c.tool))].sort()
 		expect(
 			dataTools.filter((name) => !covered.includes(name)),
 			'data tools with no credit case',
 		).toEqual([])
 		expect(dataTools).toEqual(covered)
-		expect(dataTools).toHaveLength(19)
 	})
 
 	it.each(EXEMPT_TOOLS)('leaves the credit off %s', async (tool) => {
