@@ -215,4 +215,4 @@ npm run build     # wrangler deploy --dry-run: catches type and binding errors
 
 ## License
 
-MIT. Built on the [Last.fm API](https://www.last.fm/api); not affiliated with Last.fm.
+MIT. Built on the [Last.fm API](https://www.last.fm/api). Last.fm MCP is an independent, unofficial integration that isn't affiliated with or endorsed by Last.fm.
