@@ -6,6 +6,7 @@ import type { z } from 'zod'
 import type { CachedLastfmClient } from '../../../src/clients/cachedLastfm'
 import { registerAuthenticatedTools } from '../../../src/mcp/tools/authenticated'
 import { registerPublicTools } from '../../../src/mcp/tools/public'
+import { fakeLastfmHistory } from '../../helpers/fakeLastfmHistory'
 
 type ToolResult = { content: Array<{ type: string; text: string }> }
 type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResult>
@@ -27,8 +28,31 @@ function stubClient() {
 		getArtistTopAlbums: vi.fn(),
 		getSimilarArtists: vi.fn(),
 		getSimilarTracks: vi.fn(),
+		getRecentTracks: vi.fn(),
+		getTopArtists: vi.fn(),
+		getTopAlbums: vi.fn(),
+		getTopTracks: vi.fn(),
+		getLovedTracks: vi.fn(),
+		getUserInfo: vi.fn(),
+		getListeningStats: vi.fn(),
+		getWeeklyChartList: vi.fn(),
+		getWeeklyArtistChart: vi.fn(),
+		getWeeklyTrackChart: vi.fn(),
 	}
 }
+
+const KITES = 'The Paper Kites'
+const KITES_SCROBBLES = [
+	{ artist: KITES, track: 'Bloom', uts: Date.UTC(2016, 7, 20, 12) / 1000 },
+	{ artist: 'Filler', track: 'Other', uts: Date.UTC(2016, 7, 21, 12) / 1000 },
+]
+
+/** Swaps the history-reading methods for an in-memory scrobble history, for the tools that scan it. */
+function useHistory(client: StubClient): void {
+	Object.assign(client, fakeLastfmHistory({ scrobbles: KITES_SCROBBLES }).client)
+}
+
+const total = (n: number) => ({ total: String(n) })
 
 type StubClient = ReturnType<typeof stubClient>
 
@@ -144,21 +168,153 @@ const CASES: CreditCase[] = [
 				similartracks: { track: [{ name: 'Blue Skied an Clear', artist: { name: 'Slowdive' }, match: '0.8', url: '' }] },
 			}),
 	},
+	{
+		name: 'get_recent_tracks',
+		tool: 'get_recent_tracks',
+		args: {},
+		url: 'https://www.last.fm/user/rj/library',
+		setup: (c) =>
+			c.getRecentTracks.mockResolvedValue({
+				recenttracks: {
+					track: [{ name: 'Bloom', artist: { '#text': KITES }, url: '', streamable: '0', date: { uts: '1471694400', '#text': '' } }],
+					'@attr': { user: 'rj', page: '1', perPage: '50', total: '1', totalPages: '1' },
+				},
+			}),
+	},
+	{
+		name: 'get_recent_tracks filtered to one artist',
+		tool: 'get_recent_tracks',
+		args: { artist: KITES, from: Date.UTC(2016, 0, 1) / 1000, to: Date.UTC(2016, 11, 31) / 1000 },
+		url: 'https://www.last.fm/user/rj/library/music/The+Paper+Kites',
+		setup: useHistory,
+	},
+	{
+		name: 'get_top_artists',
+		tool: 'get_top_artists',
+		args: {},
+		url: 'https://www.last.fm/user/rj/library/artists',
+		setup: (c) =>
+			c.getTopArtists.mockResolvedValue({ topartists: { artist: [{ name: KITES, playcount: '9', url: '' }], '@attr': total(1) } }),
+	},
+	{
+		name: "get_top_artists for another user links to that user's library",
+		tool: 'get_top_artists',
+		args: { username: 'other' },
+		url: 'https://www.last.fm/user/other/library/artists',
+		setup: (c) =>
+			c.getTopArtists.mockResolvedValue({ topartists: { artist: [{ name: KITES, playcount: '9', url: '' }], '@attr': total(1) } }),
+	},
+	{
+		name: 'get_top_albums',
+		tool: 'get_top_albums',
+		args: {},
+		url: 'https://www.last.fm/user/rj/library/albums',
+		setup: (c) =>
+			c.getTopAlbums.mockResolvedValue({
+				topalbums: { album: [{ name: 'States', artist: { name: KITES }, playcount: '9', url: '' }], '@attr': total(1) },
+			}),
+	},
+	{
+		name: 'get_top_tracks',
+		tool: 'get_top_tracks',
+		args: {},
+		url: 'https://www.last.fm/user/rj/library/tracks',
+		setup: (c) =>
+			c.getTopTracks.mockResolvedValue({
+				toptracks: { track: [{ name: 'Bloom', artist: { name: KITES }, playcount: '9', url: '' }], '@attr': total(1) },
+			}),
+	},
+	{
+		name: 'get_loved_tracks',
+		tool: 'get_loved_tracks',
+		args: {},
+		url: 'https://www.last.fm/user/rj/loved',
+		setup: (c) =>
+			c.getLovedTracks.mockResolvedValue({
+				lovedtracks: { track: [{ name: 'Bloom', artist: { name: KITES }, url: '' }], '@attr': total(1) },
+			}),
+	},
+	{
+		name: 'get_user_info with an empty profile url',
+		tool: 'get_user_info',
+		args: {},
+		url: 'https://www.last.fm/user/rj',
+		setup: (c) =>
+			c.getUserInfo.mockResolvedValue({
+				user: { name: 'rj', url: '', playcount: '100', registered: { unixtime: '1262304000' }, subscriber: '0' },
+			}),
+	},
+	{
+		name: 'get_listening_stats',
+		tool: 'get_listening_stats',
+		args: {},
+		url: 'https://www.last.fm/user/rj/library',
+		setup: (c) =>
+			c.getListeningStats.mockResolvedValue({
+				totalScrobbles: 100,
+				topGenres: [],
+				listeningTrends: { averageTracksPerDay: 1, mostActiveDay: 'Monday', recentActivity: 5 },
+				topArtistsCount: 1,
+				topAlbumsCount: 1,
+			}),
+	},
+	{
+		name: 'get_weekly_chart_list',
+		tool: 'get_weekly_chart_list',
+		args: {},
+		url: 'https://www.last.fm/user/rj/library',
+		setup: (c) => c.getWeeklyChartList.mockResolvedValue({ weeklychartlist: { chart: [{ from: '1471132800', to: '1471737600' }] } }),
+	},
+	{
+		name: 'get_weekly_artist_chart',
+		tool: 'get_weekly_artist_chart',
+		args: {},
+		url: 'https://www.last.fm/user/rj/library/artists',
+		setup: (c) =>
+			c.getWeeklyArtistChart.mockResolvedValue({
+				weeklyartistchart: {
+					artist: [{ name: KITES, url: '', playcount: '9', '@attr': { rank: '1' } }],
+					'@attr': { user: 'rj', from: '1471132800', to: '1471737600' },
+				},
+			}),
+	},
+	{
+		name: 'get_weekly_track_chart',
+		tool: 'get_weekly_track_chart',
+		args: {},
+		url: 'https://www.last.fm/user/rj/library/tracks',
+		setup: (c) =>
+			c.getWeeklyTrackChart.mockResolvedValue({
+				weeklytrackchart: {
+					track: [{ name: 'Bloom', artist: { '#text': KITES }, url: '', streamable: '0', playcount: '9', '@attr': { rank: '1' } }],
+					'@attr': { user: 'rj', from: '1471132800', to: '1471737600' },
+				},
+			}),
+	},
+	{
+		name: 'get_artist_history',
+		tool: 'get_artist_history',
+		args: { artist: 'paper kites' },
+		url: 'https://www.last.fm/user/rj/library/music/The+Paper+Kites',
+		setup: useHistory,
+	},
 ]
 
 describe('Last.fm credit in tool results', () => {
 	const tools = new Map<string, { meta: ToolMeta; handler: ToolHandler }>()
 	let client: StubClient
+	let signedIn: boolean
 
 	beforeEach(() => {
 		tools.clear()
 		client = stubClient()
+		signedIn = true
 		const server = {
 			registerTool: (name: string, meta: ToolMeta, handler: ToolHandler) => {
 				tools.set(name, { meta, handler })
 			},
 		}
-		const session = () => ({ username: 'rj', sessionKey: 'key' })
+		const session = () => (signedIn ? { username: 'rj', sessionKey: 'key' } : null)
 		registerPublicTools(server as never, client as unknown as CachedLastfmClient, session)
 		registerAuthenticatedTools(server as never, client as unknown as CachedLastfmClient, session)
 	})
@@ -173,5 +329,10 @@ describe('Last.fm credit in tool results', () => {
 	it.each(CASES)('$name', async ({ tool, args, url, setup }) => {
 		setup(client)
 		expectCredit(await textOf(tool, args), url)
+	})
+
+	it('leaves the credit off the sign-in message', async () => {
+		signedIn = false
+		expect(await textOf('get_top_artists', {})).not.toContain(CREDIT)
 	})
 })

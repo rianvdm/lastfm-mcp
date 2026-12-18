@@ -10,13 +10,14 @@ import { formatRecommendations } from '../../recommendations/format'
 import { LASTFM_READ, LOCAL_READ } from './annotations'
 import { isSameArtist, suggestArtistNames } from './artistMatch'
 import { traceArtistHistory } from './artistHistory'
-import { artistHistoryNextSteps, formatArtistHistory } from './artistHistoryFormat'
+import { artistHistoryNextSteps, displayName, formatArtistHistory } from './artistHistoryFormat'
 import { describeArtistScan, isNowPlaying, scanArtistScrobbles } from './artistScan'
 import { chartCut } from './chartLimit'
 import { AUTHENTICATED_TOOL_CATALOG, PUBLIC_TOOL_CATALOG, renderToolList } from './catalog'
 import { toolError } from './error-handler'
 import { formatArtist, toArray } from './formatters'
 import { buildNextSteps, lookupUsername } from '../../utils/breadcrumb'
+import { buildLastfmCredit, lastfmUserArtistUrl, lastfmUserUrl, preferUrl } from '../../utils/lastfm-attribution'
 import { formatTimestamp, getDayBoundsUTC } from '../../utils/dateFormat'
 
 /**
@@ -299,7 +300,9 @@ ${renderToolList(AUTHENTICATED_TOOL_CATALOG)}
 								text: `${warningPrefix}🎵 **Scrobbles by ${artistFilter} for ${effectiveUsername}** (times in ${effectiveTimezone})
 📅 **Queried range:** ${rangeStr}${pinnedLine}
 
-${describeArtistScan(artistFilter, scan, page, effectiveTo)}${matchList}${nextStepsFor(scan.matches)}`,
+${describeArtistScan(artistFilter, scan, page, effectiveTo)}${matchList}
+
+${buildLastfmCredit(lastfmUserArtistUrl(effectiveUsername, artistFilter))}${nextStepsFor(scan.matches)}`,
 							},
 						],
 					}
@@ -332,7 +335,9 @@ ${describeArtistScan(artistFilter, scan, page, effectiveTo)}${matchList}${nextSt
 ${formatTrackList(tracks)}
 
 ${currentPage < totalPages ? `\n💡 **Next page:** Use \`page: ${currentPage + 1}\` to get more tracks` : ''}
-${currentPage > 1 ? `\n⬅️ **Previous page:** Use \`page: ${currentPage - 1}\` to go back` : ''}${nextStepsFor(tracks)}`,
+${currentPage > 1 ? `\n⬅️ **Previous page:** Use \`page: ${currentPage - 1}\` to go back` : ''}
+
+${buildLastfmCredit(lastfmUserUrl(effectiveUsername, 'library'))}${nextStepsFor(tracks)}`,
 						},
 					],
 				}
@@ -390,7 +395,9 @@ ${currentPage > 1 ? `\n⬅️ **Previous page:** Use \`page: ${currentPage - 1}\
 
 ${artistList}
 
-Total artists: ${data.topartists['@attr'].total}${nextSteps}`,
+Total artists: ${data.topartists['@attr'].total}
+
+${buildLastfmCredit(lastfmUserUrl(effectiveUsername, 'library/artists'))}${nextSteps}`,
 						},
 					],
 				}
@@ -459,7 +466,9 @@ Total artists: ${data.topartists['@attr'].total}${nextSteps}`,
 
 ${albumList}
 
-Total albums: ${data.topalbums['@attr'].total}${nextSteps}`,
+Total albums: ${data.topalbums['@attr'].total}
+
+${buildLastfmCredit(lastfmUserUrl(effectiveUsername, 'library/albums'))}${nextSteps}`,
 						},
 					],
 				}
@@ -534,7 +543,9 @@ Total albums: ${data.topalbums['@attr'].total}${nextSteps}`,
 
 ${trackList}
 
-Total tracks: ${data.toptracks['@attr'].total}${nextSteps}`,
+Total tracks: ${data.toptracks['@attr'].total}
+
+${buildLastfmCredit(lastfmUserUrl(effectiveUsername, 'library/tracks'))}${nextSteps}`,
 						},
 					],
 				}
@@ -608,7 +619,9 @@ Total tracks: ${data.toptracks['@attr'].total}${nextSteps}`,
 
 ${trackList}
 
-Total loved tracks: ${data.lovedtracks['@attr'].total}${nextSteps}`,
+Total loved tracks: ${data.lovedtracks['@attr'].total}
+
+${buildLastfmCredit(lastfmUserUrl(effectiveUsername, 'loved'))}${nextSteps}`,
 						},
 					],
 				}
@@ -663,7 +676,9 @@ Total loved tracks: ${data.lovedtracks['@attr'].total}${nextSteps}`,
 • Member since: ${registrationDate}
 • Subscriber: ${user.subscriber === '1' ? 'Yes' : 'No'}
 
-**Profile URL:** ${user.url}${nextSteps}`,
+**Profile URL:** ${user.url}
+
+${buildLastfmCredit(preferUrl(user.url, () => lastfmUserUrl(effectiveUsername)))}${nextSteps}`,
 						},
 					],
 				}
@@ -715,7 +730,9 @@ Total loved tracks: ${data.lovedtracks['@attr'].total}${nextSteps}`,
 • Top albums tracked: ${stats.topAlbumsCount}
 
 **Activity:**
-• Recent activity level: ${stats.listeningTrends.recentActivity} tracked items${nextSteps}`,
+• Recent activity level: ${stats.listeningTrends.recentActivity} tracked items
+
+${buildLastfmCredit(lastfmUserUrl(effectiveUsername, 'library'))}${nextSteps}`,
 						},
 					],
 				}
@@ -821,7 +838,9 @@ Total loved tracks: ${data.lovedtracks['@attr'].total}${nextSteps}`,
 
 ${chartList}
 
-📊 **Total periods available:** ${charts.length}${nextSteps}`,
+📊 **Total periods available:** ${charts.length}
+
+${buildLastfmCredit(lastfmUserUrl(effectiveUsername, 'library'))}${nextSteps}`,
 						},
 					],
 				}
@@ -920,7 +939,9 @@ ${chartList}
 
 ${artistList}
 
-${summary}${nextSteps}`,
+${summary}
+
+${buildLastfmCredit(lastfmUserUrl(effectiveUsername, 'library/artists'))}${nextSteps}`,
 						},
 					],
 				}
@@ -1030,7 +1051,9 @@ ${summary}${nextSteps}`,
 
 ${trackList}
 
-${summary}${nextSteps}`,
+${summary}
+
+${buildLastfmCredit(lastfmUserUrl(effectiveUsername, 'library/tracks'))}${nextSteps}`,
 						},
 					],
 				}
@@ -1083,7 +1106,14 @@ ${summary}${nextSteps}`,
 				)
 
 				return {
-					content: [{ type: 'text', text: `${warningPrefix}${formatArtistHistory(history, effectiveTimezone)}${buildNextSteps(steps)}` }],
+					content: [
+						{
+							type: 'text',
+							text: `${warningPrefix}${formatArtistHistory(history, effectiveTimezone)}
+
+${buildLastfmCredit(lastfmUserArtistUrl(effectiveUsername, displayName(history)))}${buildNextSteps(steps)}`,
+						},
+					],
 				}
 			} catch (error) {
 				return toolError('get_artist_history', error)

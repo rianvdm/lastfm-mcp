@@ -17,7 +17,8 @@ const STOP_REASONS: Record<HistoryStop, string> = {
 const CONTINUE = 'Call again with the same arguments to continue: finished work is cached for 24 hours.'
 
 /** The name to show: the most-played spelling counted, or the query when none was. */
-const displayName = (history: ArtistHistory) => history.spellings[0] ?? history.query
+/** The artist name a history is shown under: the most-played spelling, or the name asked for when nothing was counted. */
+export const displayName = (history: ArtistHistory) => history.spellings[0] ?? history.query
 
 const formatYear = ({ year, plays, exact }: YearCount) => `${year}: ${exact ? count(plays) : plays > 0 ? `≥${count(plays)}` : '?'}`
 
